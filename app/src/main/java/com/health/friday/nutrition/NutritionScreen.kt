@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,23 +42,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.health.friday.data.local.Meal
 import com.health.friday.data.local.WaterEntry
+import com.health.friday.ui.components.FridayGlassCard
+import com.health.friday.ui.components.FridayWaveFill
 import com.health.friday.ui.components.ScreenHeader
+import com.health.friday.ui.components.fridayGlassBackdrop
 import com.health.friday.ui.theme.FridayBackground
 import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayBorder
 import com.health.friday.ui.theme.FridayCard
 import com.health.friday.ui.theme.FridayCardLight
 import com.health.friday.ui.theme.FridayCyan
 import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayIce
 import com.health.friday.ui.theme.FridayMuted
 import com.health.friday.ui.theme.FridayOrange
+import com.health.friday.ui.theme.FridayPureWhite
 import com.health.friday.ui.theme.FridayRed
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridaySky
 import com.health.friday.ui.theme.FridayText
 import com.health.friday.util.DayRange
 import kotlinx.coroutines.flow.map
@@ -68,10 +76,10 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val NutriInk = Color(0xFF10151B)
-private val NutriRule = Color(0xFF303943)
-private val NutriSoft = Color(0xFFB8C2CC)
-private val NutriViolet = Color(0xFFB7A5F8)
+private val NutriInk: Color @Composable get() = FridayCard
+private val NutriRule: Color @Composable get() = FridayBorder
+private val NutriSoft: Color @Composable get() = FridayMuted
+private val NutriViolet: Color @Composable get() = FridayGreen
 
 private data class MicroNutrientStyle(
     val key: String,
@@ -80,29 +88,43 @@ private data class MicroNutrientStyle(
     val accent: Color
 )
 
-private val microNutrientStyles = listOf(
-    MicroNutrientStyle("fiber", "FIBER", "g", FridayGreen),
-    MicroNutrientStyle("sugar", "SUGAR", "g", FridayOrange),
-    MicroNutrientStyle("saturated_fat", "SAT. FAT", "g", FridayRed),
-    MicroNutrientStyle("trans_fat", "TRANS FAT", "g", FridayRed),
-    MicroNutrientStyle("monounsaturated_fat", "MONO FAT", "g", FridayCyan),
-    MicroNutrientStyle("polyunsaturated_fat", "POLY FAT", "g", FridayCyan),
-    MicroNutrientStyle("cholesterol", "CHOLESTEROL", "mg", NutriViolet),
-    MicroNutrientStyle("sodium", "SODIUM", "mg", FridayCyan),
-    MicroNutrientStyle("potassium", "POTASSIUM", "mg", NutriViolet),
-    MicroNutrientStyle("calcium", "CALCIUM", "mg", NutriSoft),
-    MicroNutrientStyle("iron", "IRON", "mg", FridayOrange),
-    MicroNutrientStyle("vitamin_a", "VITAMIN A", "µg", FridayGreen),
-    MicroNutrientStyle("vitamin_c", "VITAMIN C", "mg", FridayGreen)
-)
+@Composable
+private fun getMicroNutrientStyles(): List<MicroNutrientStyle> {
+    val green = FridayGreen
+    val orange = FridayOrange
+    val red = FridayRed
+    val cyan = FridayCyan
+    val violet = NutriViolet
+    val soft = NutriSoft
+
+    return remember(green, orange, red, cyan, violet, soft) {
+        listOf(
+            MicroNutrientStyle("fiber", "FIBER", "g", green),
+            MicroNutrientStyle("sugar", "SUGAR", "g", orange),
+            MicroNutrientStyle("saturated_fat", "SAT. FAT", "g", red),
+            MicroNutrientStyle("trans_fat", "TRANS FAT", "g", red),
+            MicroNutrientStyle("monounsaturated_fat", "MONO FAT", "g", cyan),
+            MicroNutrientStyle("polyunsaturated_fat", "POLY FAT", "g", cyan),
+            MicroNutrientStyle("cholesterol", "CHOLESTEROL", "mg", violet),
+            MicroNutrientStyle("sodium", "SODIUM", "mg", cyan),
+            MicroNutrientStyle("potassium", "POTASSIUM", "mg", violet),
+            MicroNutrientStyle("calcium", "CALCIUM", "mg", soft),
+            MicroNutrientStyle("iron", "IRON", "mg", orange),
+            MicroNutrientStyle("vitamin_a", "VITAMIN A", "µg", green),
+            MicroNutrientStyle("vitamin_c", "VITAMIN C", "mg", green)
+        )
+    }
+}
 
 @Composable
 fun NutritionScreen(
     repository: NutritionRepository,
     waterRepository: WaterRepository,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTarget: String? = null
 ) {
     val scope = rememberCoroutineScope()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     val todayStartFlow = remember {
         DayRange.todayFlow().map { it.first }
@@ -114,6 +136,23 @@ fun NutritionScreen(
 
     var dayOffset by remember { mutableIntStateOf(0) }
     var showLogMealDialog by remember { mutableStateOf(false) }
+    var showCustomWaterDialog by remember { mutableStateOf(false) }
+    var isWaterHighlighted by remember { mutableStateOf(false) }
+    var isCaloriesHighlighted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scrollToTarget) {
+        if (scrollToTarget == "water") {
+            listState.animateScrollToItem(index = 10)
+            isWaterHighlighted = true
+            kotlinx.coroutines.delay(2500)
+            isWaterHighlighted = false
+        } else if (scrollToTarget == "calories" || scrollToTarget == "meals") {
+            listState.animateScrollToItem(index = 2)
+            isCaloriesHighlighted = true
+            kotlinx.coroutines.delay(2500)
+            isCaloriesHighlighted = false
+        }
+    }
 
     val selectedStart = DayRange.shiftDays(todayStart, dayOffset)
 
@@ -170,15 +209,27 @@ fun NutritionScreen(
         )
     }
 
+    if (showCustomWaterDialog) {
+        CustomWaterDialog(
+            onDismiss = { showCustomWaterDialog = false },
+            onLogWater = { ml ->
+                scope.launch {
+                    waterRepository.addWater(ml)
+                }
+            }
+        )
+    }
+
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(FridayBackground),
+            .fridayGlassBackdrop(),
         contentPadding = PaddingValues(
             start = 20.dp,
             top = 20.dp,
             end = 20.dp,
-            bottom = 100.dp
+            bottom = 112.dp
         ),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
@@ -202,7 +253,8 @@ fun NutritionScreen(
             EnergySummary(
                 calories = calories,
                 goal = calorieGoal,
-                progress = calorieProgress
+                progress = calorieProgress,
+                isHighlighted = isCaloriesHighlighted
             )
         }
 
@@ -223,19 +275,6 @@ fun NutritionScreen(
 
         item {
             MicroSummary(totals = nutrientTotals)
-        }
-
-        item {
-            Text(
-                text = "≈ indicates a partial total: one or more logged meals may lack this nutrient's data. — means no usable value is available.",
-                color = FridayMuted,
-                fontSize = 11.sp,
-                lineHeight = 17.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            )
         }
 
         item {
@@ -280,6 +319,13 @@ fun NutritionScreen(
                 goalMl = waterGoal,
                 progress = waterProgress,
                 entries = waterEntries,
+                isHighlighted = isWaterHighlighted,
+                onAddWater = { ml ->
+                    scope.launch {
+                        waterRepository.addWater(ml)
+                    }
+                },
+                onCustomWaterClick = { showCustomWaterDialog = true },
                 onDelete = { entry ->
                     scope.launch {
                         waterRepository.deleteWater(entry)
@@ -334,6 +380,7 @@ private fun LogMealDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(26.dp),
         containerColor = FridayCard,
         titleContentColor = FridayText,
         textContentColor = FridayText,
@@ -356,9 +403,9 @@ private fun LogMealDialog(
 
                 Text(
                     text = "Step $step/3",
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = FridayCyan,
-                    fontFamily = FontFamily.Monospace
+                    fontWeight = FontWeight.Medium
                 )
             }
         },
@@ -432,12 +479,10 @@ private fun LogMealDialog(
                         )
 
                         Text(
-                            text = if (searchQuery.isBlank()) "POPULAR $selectedMealType.uppercase() SUGGESTIONS" else "SEARCH RESULTS",
-                            fontSize = 10.sp,
+                            text = if (searchQuery.isBlank()) "Popular suggestions" else "Search results",
+                            fontSize = 11.sp,
                             color = FridayCyan,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
+                            fontWeight = FontWeight.SemiBold
                         )
 
                         if (searchResults.isEmpty()) {
@@ -590,23 +635,29 @@ private fun LogMealDialog(
                                 onDismiss()
                             }
                         }
-                    }
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite)
                 ) {
                     Text("Log Meal")
                 }
             } else if (step == 2 && selectedFood != null) {
-                Button(onClick = { step = 3 }) {
+                Button(
+                    onClick = { step = 3 },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite)
+                ) {
                     Text("Next")
                 }
             }
         },
         dismissButton = {
             if (step > 1) {
-                OutlinedButton(onClick = { step -= 1 }) {
+                OutlinedButton(onClick = { step -= 1 }, shape = RoundedCornerShape(50)) {
                     Text("Back")
                 }
             } else {
-                OutlinedButton(onClick = onDismiss) {
+                OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(50)) {
                     Text("Cancel")
                 }
             }
@@ -659,13 +710,15 @@ private fun DaySelector(
 private fun EnergySummary(
     calories: Int,
     goal: Int,
-    progress: Float
+    progress: Float,
+    isHighlighted: Boolean = false
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(NutriInk)
+            .border(if (isHighlighted) 2.dp else 1.dp, if (isHighlighted) FridayCyan else NutriRule, RoundedCornerShape(24.dp))
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(19.dp)
     ) {
@@ -851,6 +904,7 @@ private fun MicroSummary(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val microNutrientStyles = getMicroNutrientStyles()
         microNutrientStyles.chunked(3).forEach { rowNutrients ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1090,6 +1144,8 @@ private fun EmptyMealState(onLogMealClick: () -> Unit) {
 
         Button(
             onClick = onLogMealClick,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite),
             modifier = Modifier.padding(top = 4.dp)
         ) {
             Text("+ Log Meal")
@@ -1103,140 +1159,246 @@ private fun WaterSummary(
     goalMl: Int,
     progress: Float,
     entries: List<WaterEntry>,
+    isHighlighted: Boolean = false,
+    onAddWater: (Int) -> Unit = {},
+    onCustomWaterClick: () -> Unit = {},
     onDelete: (WaterEntry) -> Unit
 ) {
     val timeFormat = remember {
         SimpleDateFormat("HH:mm", Locale.getDefault())
     }
 
-    Column(
+    FridayGlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(FridayCard)
-            .padding(17.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .then(
+                if (isHighlighted) {
+                    Modifier.border(2.dp, FridayCyan, RoundedCornerShape(26.dp))
+                } else {
+                    Modifier
+                }
+            ),
+        cornerRadius = 26.dp,
+        elevation = 10.dp
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            FridayWaveFill(
+                progress = progress,
+                modifier = Modifier
+                    .matchParentSize(),
+                primaryWaveColor = FridaySky.copy(alpha = 0.22f),
+                secondaryWaveColor = FridayIce.copy(alpha = 0.16f)
+            )
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = "WATER INTAKE",
-                    color = FridayCyan,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "WATER INTAKE",
+                            color = FridayCyan,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        )
+
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = String.format(
+                                    Locale.getDefault(),
+                                    "%.1f",
+                                    waterMl / 1000.0
+                                ),
+                                color = FridayText,
+                                fontSize = 29.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Text(
+                                text = " L",
+                                color = FridayMuted,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 5.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "${(progress * 100).toInt()}%",
+                        color = FridayCyan,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape),
+                    color = FridayBlue,
+                    trackColor = FridayCardLight
                 )
 
-                Row(verticalAlignment = Alignment.Bottom) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Daily target",
+                        color = FridayMuted,
+                        fontSize = 11.sp
+                    )
+
                     Text(
                         text = String.format(
                             Locale.getDefault(),
-                            "%.1f",
-                            waterMl / 1000.0
+                            "%.1f L",
+                            goalMl / 1000.0
                         ),
                         color = FridayText,
-                        fontSize = 29.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    Text(
-                        text = " L",
-                        color = FridayMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(bottom = 5.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = "${(progress * 100).toInt()}%",
-                color = FridayCyan,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(CircleShape),
-            color = FridayBlue,
-            trackColor = FridayCardLight
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Daily target",
-                color = FridayMuted,
-                fontSize = 11.sp
-            )
-
-            Text(
-                text = String.format(
-                    Locale.getDefault(),
-                    "%.1f L",
-                    goalMl / 1000.0
-                ),
-                color = FridayText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        if (entries.isEmpty()) {
-            Text(
-                text = "No water logged yet.",
-                color = FridayMuted,
-                fontSize = 12.sp
-            )
-        } else {
-            entries.forEach { entry ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = timeFormat.format(Date(entry.timestamp)),
-                        color = FridayMuted,
                         fontSize = 11.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    Text(
-                        text = "${entry.amountMl} ml",
-                        color = FridayText,
-                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
+                }
 
-                    TextButton(
-                        onClick = { onDelete(entry) },
-                        contentPadding = PaddingValues(
-                            horizontal = 8.dp,
-                            vertical = 0.dp
-                        )
+                // Quick Add Water Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(200 to "+200ml", 250 to "+250ml", 500 to "+500ml").forEach { (amount, label) ->
+                        OutlinedButton(
+                            onClick = { onAddWater(amount) },
+                            shape = RoundedCornerShape(50),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, FridayCyan.copy(alpha = 0.6f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FridayCyan),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(text = label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onCustomWaterClick,
+                        shape = RoundedCornerShape(50),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, FridayBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FridayText),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = "✕",
-                            color = FridayMuted,
-                            fontSize = 11.sp
-                        )
+                        Text(text = "+ Custom", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+
+                if (entries.isEmpty()) {
+                    Text(
+                        text = "No water logged yet.",
+                        color = FridayMuted,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    entries.forEach { entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = timeFormat.format(Date(entry.timestamp)),
+                                color = FridayMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Text(
+                                text = "${entry.amountMl} ml",
+                                color = FridayText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+
+                            TextButton(
+                                onClick = { onDelete(entry) },
+                                contentPadding = PaddingValues(
+                                    horizontal = 8.dp,
+                                    vertical = 0.dp
+                                )
+                            ) {
+                                Text(
+                                    text = "✕",
+                                    color = FridayMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CustomWaterDialog(
+    onDismiss: () -> Unit,
+    onLogWater: (Int) -> Unit
+) {
+    var textInput by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Log Water", color = FridayPureWhite, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Enter custom water intake in milliliters (ml):", color = FridayText, fontSize = 13.sp)
+                OutlinedTextField(
+                    value = textInput,
+                    onValueChange = { textInput = it.filter { char -> char.isDigit() } },
+                    placeholder = { Text("e.g. 350", color = FridayMuted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = FridayCyan,
+                        unfocusedBorderColor = FridayBorder,
+                        focusedTextColor = FridayText,
+                        unfocusedTextColor = FridayText
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val amount = textInput.toIntOrNull()
+                    if (amount != null && amount > 0) {
+                        onLogWater(amount)
+                        onDismiss()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite)
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = FridayMuted)
+            }
+        },
+        containerColor = FridayCard
+    )
 }

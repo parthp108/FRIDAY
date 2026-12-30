@@ -4,28 +4,54 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,68 +65,51 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.health.friday.ai.AiMessage
-import com.health.friday.ai.AiOrchestrator
-import com.health.friday.ai.AiToolRegistry
-import com.health.friday.ai.GeminiAiClient
-import com.health.friday.ai.RoutingAiClient
-import com.health.friday.alarms.AlarmRepository
-import com.health.friday.alarms.AlarmScheduler
-import com.health.friday.alarms.AlarmTool
+import com.health.friday.assistant.AssistantRoleManager
 import com.health.friday.assistant.AssistantScreen
 import com.health.friday.chat.ChatRepository
 import com.health.friday.data.local.ChatConversation
-import com.health.friday.data.local.ChatMessage
-import com.health.friday.data.local.FridayDatabase
-import com.health.friday.device.DeviceUsageRepository
-import com.health.friday.device.HealthConnectRepository
 import com.health.friday.health.HealthScreen
 import com.health.friday.home.HomeScreen
-import com.health.friday.loom.LoomRoute
-import com.health.friday.journal.JournalRepository
 import com.health.friday.journal.JournalScreen
-import com.health.friday.nutrition.GetTodayNutritionTool
-import com.health.friday.nutrition.GetWeekNutritionTool
-import com.health.friday.nutrition.LocalNutritionProvider
-import com.health.friday.nutrition.LogEstimatedMealTool
-import com.health.friday.nutrition.LogWaterTool
-import com.health.friday.nutrition.NutritionRepository
+import com.health.friday.loom.LoomQuickLogActions
+import com.health.friday.loom.LoomRoute
 import com.health.friday.nutrition.NutritionScreen
-import com.health.friday.nutrition.WaterRepository
-import com.health.friday.reminders.ReminderRepository
-import com.health.friday.reminders.ReminderScheduler
-import com.health.friday.reminders.ReminderTool
-import com.health.friday.agentic.SystemController
-import com.health.friday.assistant.AssistantRoleManager
-import com.health.friday.diagnostics.FridayDiagnosticScreen
-import com.health.friday.settings.SettingsRepository
-import com.health.friday.settings.SettingsScreen
-import com.health.friday.tasks.GoalRepository
-import com.health.friday.tasks.GoalTool
-import com.health.friday.tasks.TasksScreen
-import com.health.friday.tasks.TodoRepository
-import com.health.friday.tasks.TodoTool
-import com.health.friday.ui.theme.FRIDAYTheme
-import com.health.friday.voice.FridaySpeechRecognizer
-import com.health.friday.voice.FridayTtsEngine
-import com.health.friday.telemetry.HealthSyncManager
-import com.health.friday.telemetry.HealthTelemetryWorker
-import com.health.friday.proactive.EveningCheckinWorker
+import com.health.friday.presentation.FridayAppController
 import com.health.friday.proactive.DaytimeWaterWorker
-import com.health.friday.proactive.ProactiveMealWorker
+import com.health.friday.proactive.EveningCheckinWorker
 import com.health.friday.proactive.ProactiveBedtimeJournalWorker
+import com.health.friday.proactive.ProactiveMealWorker
 import com.health.friday.proactive.ProactiveSleepGuardWorker
 import com.health.friday.proactive.ProactiveWorkoutWorker
 import com.health.friday.proactive.SurpriseIntelligenceWorker
-import com.health.friday.proactive.FridayForegroundService
+import com.health.friday.settings.SettingsScreen
+import com.health.friday.tasks.TasksScreen
+import com.health.friday.telemetry.HealthTelemetryWorker
+import com.health.friday.ui.components.FridayPullStringSwitch
+import com.health.friday.ui.components.fridayGlassBackdrop
+import com.health.friday.ui.theme.FRIDAYTheme
 import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayBorder
+import com.health.friday.ui.theme.FridayBorderBright
 import com.health.friday.ui.theme.FridayCard
-import com.health.friday.ui.theme.FridayCardLight
 import com.health.friday.ui.theme.FridayCyan
 import com.health.friday.ui.theme.FridayMuted
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridaySky
+import com.health.friday.ui.theme.FridaySurfaceHighlight
 import com.health.friday.ui.theme.FridayText
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -113,12 +122,22 @@ class MainActivity : ComponentActivity() {
         mutableIntStateOf(0)
     private val isAssistLaunch =
         mutableStateOf(false)
+    private var lastResumeSyncTriggerMs = 0L
 
     override fun onResume() {
         super.onResume()
 
         resumeCount.intValue =
             resumeCount.intValue + 1
+
+        val appContainer = (applicationContext as FridayApplication).container
+        if (appContainer.cloudSyncSecurity.hasLocalMasterKey()) {
+            val now = System.currentTimeMillis()
+            if (now - lastResumeSyncTriggerMs >= 10_000L) {
+                lastResumeSyncTriggerMs = now
+                appContainer.driveSyncEngine.triggerInstantSync(this)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -181,7 +200,7 @@ class MainActivity : ComponentActivity() {
         val appContainer = (applicationContext as FridayApplication).container
 
 
-        // Eagerly pre-load Gemma local LLM in background if enabled
+        // Eagerly pre-load Qwen3 local LLM in background if enabled
         appContainer.localLlmClient.preloadModel()
 
         // Ambient Audio Mesh Foreground Service ("Hey Friday" wakeword listener) - Disabled by default to save battery
@@ -199,11 +218,39 @@ class MainActivity : ComponentActivity() {
         ProactiveSleepGuardWorker.schedule(this)
         ProactiveWorkoutWorker.schedule(this)
         SurpriseIntelligenceWorker.schedule(this)
+        if (appContainer.cloudSyncSecurity.hasLocalMasterKey()) {
+            com.health.friday.sync.cloud.DriveSyncWorker.schedulePeriodic(this)
+            lastResumeSyncTriggerMs = System.currentTimeMillis()
+            appContainer.driveSyncEngine.triggerInstantSync(this)
+        }
 
         setContent {
+            val settingsRepo = appContainer.settingsRepository
+            var isDarkTheme by remember { mutableStateOf(settingsRepo.isDarkModeEnabled()) }
+
+            LaunchedEffect(isDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    },
+                    navigationBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    }
+                )
+            }
 
             FRIDAYTheme(
-                darkTheme = true,
+                darkTheme = isDarkTheme,
                 dynamicColor = false
             ) {
 
@@ -211,56 +258,15 @@ class MainActivity : ComponentActivity() {
                     resumeCount.intValue
 
                 FridayApp(
-                    nutritionRepository =
-                        appContainer.nutritionRepository,
-
-                    waterRepository =
-                        appContainer.waterRepository,
-
-                    healthConnectRepository =
-                        appContainer.healthConnectRepository,
-
-                    healthConnectArchiveSyncer =
-                        appContainer.healthConnectArchiveSyncer,
-
-                    todoRepository =
-                        appContainer.todoRepository,
-
-                    goalRepository =
-                        appContainer.goalRepository,
-
-                    journalRepository =
-                        appContainer.journalRepository,
-
-                    chatRepository =
-                        appContainer.chatRepository,
-
-                    usageRepository =
-                        appContainer.usageRepository,
-
-                    settingsRepository =
-                        appContainer.settingsRepository,
-
-                    alarmRepository =
-                        appContainer.alarmRepository,
-
-                    systemController =
-                        appContainer.systemController,
-
-                    usageRefreshKey =
-                        usageRefreshKey,
-
-                    aiOrchestrator =
-                        appContainer.aiOrchestrator,
-
-                    speechRecognizer =
-                        appContainer.speechRecognizer,
-
-                    ttsEngine =
-                        appContainer.ttsEngine,
-
-                    isAssistLaunch =
-                        isAssistLaunch.value
+                    controller = appContainer.appController,
+                    usageRefreshKey = usageRefreshKey,
+                    isAssistLaunch = isAssistLaunch.value,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = {
+                        val newDark = !isDarkTheme
+                        isDarkTheme = newDark
+                        settingsRepo.saveDarkModeEnabled(newDark)
+                    }
                 )
             }
         }
@@ -269,58 +275,27 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun FridayApp(
-    nutritionRepository:
-    NutritionRepository,
-
-    waterRepository:
-    WaterRepository,
-
-    healthConnectRepository:
-    HealthConnectRepository,
-
-    healthConnectArchiveSyncer:
-    com.health.friday.device.HealthConnectArchiveSyncer? = null,
-
-    todoRepository:
-    TodoRepository,
-
-    goalRepository:
-    GoalRepository,
-
-    journalRepository:
-    JournalRepository,
-
-    chatRepository:
-    ChatRepository,
-
-    usageRepository:
-    DeviceUsageRepository,
-
-    settingsRepository:
-    SettingsRepository,
-
-    alarmRepository:
-    AlarmRepository,
-
-    systemController:
-    SystemController,
-
-    usageRefreshKey:
-    Int,
-
-    aiOrchestrator:
-    AiOrchestrator,
-    speechRecognizer: FridaySpeechRecognizer,
-    ttsEngine: FridayTtsEngine,
-    isAssistLaunch: Boolean = false
+    controller: FridayAppController,
+    usageRefreshKey: Int,
+    isAssistLaunch: Boolean = false,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {}
 ) {
 
     var selectedScreen by remember {
         mutableStateOf(0)
     }
 
+    var healthInitialTab by remember { mutableIntStateOf(0) }
+    var nutritionScrollTarget by remember { mutableStateOf<String?>(null) }
+    var tasksScrollTarget by remember { mutableStateOf<String?>(null) }
+
     var showAssistant by remember(isAssistLaunch) {
         mutableStateOf(isAssistLaunch)
+    }
+
+    var startVoiceDirectly by remember {
+        mutableStateOf(false)
     }
 
     LaunchedEffect(isAssistLaunch) {
@@ -328,6 +303,7 @@ fun FridayApp(
             showAssistant = true
         } else {
             showAssistant = false
+            startVoiceDirectly = false
             selectedScreen = 0
         }
     }
@@ -360,147 +336,51 @@ fun FridayApp(
         rememberCoroutineScope()
 
     fun closeWithoutSaving() {
-
-        showAssistant =
-            false
-
-        showHistory =
-            false
-
-        assistantMessages =
-            emptyList()
-
-        restoredMessages =
-            emptyList()
-
-        activeConversationId =
-            null
-
-        aiOrchestrator.clearConversation()
+        showAssistant = false
+        startVoiceDirectly = false
+        showHistory = false
+        assistantMessages = emptyList()
+        restoredMessages = emptyList()
+        activeConversationId = null
+        controller.clearAssistantConversation()
     }
 
     fun saveConversation() {
-
-        val userMessage =
-            assistantMessages.firstOrNull {
-                it.role == "user" &&
-                        it.content.isNotBlank()
-            }
-
-        val title =
-            userMessage
-                ?.content
-                ?.trim()
-                ?.let {
-                    if (it.length > 50) {
-                        it.take(50) + "…"
-                    } else {
-                        it
-                    }
-                }
-                ?: "FRIDAY conversation"
-
-        val storedMessages =
-            assistantMessages.map {
-
-                ChatMessage(
-                    conversationId = 0,
-                    role = it.role,
-                    content = it.content,
-                    createdAt = it.createdAt
-                )
-            }
-
+        val snapshot = assistantMessages
+        val convId = activeConversationId
         scope.launch {
-
-            chatRepository.saveConversation(
-                title =
-                    title,
-
-                messages =
-                    storedMessages,
-
-                conversationId =
-                    activeConversationId
+            controller.saveConversation(
+                messages = snapshot,
+                conversationId = convId
             )
         }
     }
 
     fun returnFromHistory() {
-
-        restoredMessages =
-            assistantMessages
-
-        showHistory =
-            false
+        restoredMessages = assistantMessages
+        showHistory = false
     }
 
-    fun openSavedConversation(
-        conversation:
-        ChatConversation
-    ) {
-
+    fun openSavedConversation(conversation: ChatConversation) {
         scope.launch {
-
-            val storedMessages =
-                chatRepository.getMessages(
-                    conversationId =
-                        conversation.id
-                )
-
-            val messages =
-                storedMessages.map {
-
-                    AiMessage(
-                        role =
-                            it.role,
-
-                        content =
-                            it.content,
-
-                        createdAt =
-                            it.createdAt
-                    )
-                }
-
-            aiOrchestrator.restoreConversation(
-                messages
-            )
-
-            restoredMessages =
-                messages
-
-            assistantMessages =
-                messages
-
-            activeConversationId =
-                conversation.id
-
-            showHistory =
-                false
-
-            showAssistant =
-                true
+            val messages = controller.loadSavedConversation(conversation.id)
+            restoredMessages = messages
+            assistantMessages = messages
+            activeConversationId = conversation.id
+            showHistory = false
+            showAssistant = true
         }
     }
 
     if (showHistory) {
-
         BackHandler {
             returnFromHistory()
         }
 
         ChatHistoryScreen(
-            repository =
-                chatRepository,
-
-            onBack = {
-                returnFromHistory()
-            },
-
-            onOpenConversation = {
-                openSavedConversation(it)
-            }
+            repository = controller.chatRepository,
+            onBack = { returnFromHistory() },
+            onOpenConversation = { openSavedConversation(it) }
         )
 
     } else if (showAssistant) {
@@ -568,11 +448,11 @@ fun FridayApp(
         ) { innerPadding ->
 
             AssistantScreen(
-                orchestrator = aiOrchestrator,
-                speechRecognizer = speechRecognizer,
-                ttsEngine = ttsEngine,
+                orchestrator = controller.aiOrchestrator,
+                speechRecognizer = controller.speechRecognizer,
+                ttsEngine = controller.ttsEngine,
                 initialMessages = restoredMessages,
-                autoStartLiveChat = false,
+                autoStartLiveChat = startVoiceDirectly,
                 onMessagesChanged = { newMessages: List<AiMessage> -> assistantMessages = newMessages },
                 onOpenHistory = { showHistory = true },
                 modifier = Modifier.padding(innerPadding).imePadding()
@@ -582,61 +462,29 @@ fun FridayApp(
     } else if (showJournal) {
 
         BackHandler {
-            showJournal =
-                false
+            showJournal = false
         }
 
         Scaffold(
-            containerColor =
-                FridayBackground,
-
-            contentColor =
-                FridayText
-
+            containerColor = FridayBackground,
+            contentColor = FridayText
         ) { innerPadding ->
 
             JournalScreen(
-                repository =
-                    journalRepository,
-
-                onBack = {
-                    showJournal =
-                        false
+                repository = controller.journalRepository,
+                onBack = { showJournal = false },
+                onSendWithFeedback = { entryText ->
+                    controller.saveJournalWithFeedback(entryText)
                 },
-
-                onSendWithFeedback = {
-                        entryText ->
-
-                    val entry =
-                        journalRepository.saveEntry(
-                            entryText
-                        )
-                            ?: throw IllegalArgumentException(
-                                "Journal entry is empty"
-                            )
-
-                    val feedback =
-                        aiOrchestrator
-                            .generateJournalFeedback(
-                                journalText =
-                                    entryText
-                            )
-
-                    journalRepository.attachFeedback(
-                        entry =
-                            entry,
-
-                        feedback =
-                            feedback
-                    )
+                onEditEntry = { entry, newText ->
+                    controller.updateJournalEntry(entry, newText)
                 },
-
-                modifier =
-                    Modifier
-                        .padding(
-                            innerPadding
-                        )
-                        .imePadding()
+                onRequestFeedbackForEntry = { entry ->
+                    controller.generateJournalFeedbackForEntry(entry)
+                },
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .imePadding()
             )
         }
 
@@ -654,204 +502,216 @@ fun FridayApp(
 
         val icons =
             listOf(
-                "⌂",
-                "🧵",
-                "♥",
-                "🍽",
-                "✓",
-                "⚙"
+                Icons.Rounded.Home,
+                Icons.Rounded.Timeline,
+                Icons.Rounded.Favorite,
+                Icons.Rounded.Restaurant,
+                Icons.Rounded.CheckCircle,
+                Icons.Rounded.Settings
             )
 
-        Scaffold(
-            containerColor =
-                FridayBackground,
-
-            contentColor =
-                FridayText,
-
-            floatingActionButton = {
-
-                ExtendedFloatingActionButton(
-                    onClick = {
-
-                        restoredMessages =
-                            emptyList()
-
-                        assistantMessages =
-                            emptyList()
-
-                        activeConversationId =
-                            null
-
-                        aiOrchestrator
-                            .clearConversation()
-
-                        showAssistant =
-                            true
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .fridayGlassBackdrop()
+                .statusBarsPadding()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AnimatedContent(
+                    targetState = selectedScreen,
+                    transitionSpec = {
+                        val isForward = targetState > initialState
+                        val slideDirection = if (isForward) 1 else -1
+                        (slideInHorizontally(
+                            animationSpec = spring(
+                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioLowBouncy
+                            ),
+                            initialOffsetX = { fullWidth -> slideDirection * (fullWidth / 3) }
+                        ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))).togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    dampingRatio = Spring.DampingRatioNoBouncy
+                                ),
+                                targetOffsetX = { fullWidth -> -slideDirection * (fullWidth / 3) }
+                            ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                        )
                     },
-
-                    containerColor =
-                        FridayCyan,
-
-                    contentColor =
-                        FridayBackground
-                ) {
-
-                    Text(
-                        text = "FRIDAY",
-                        fontWeight =
-                            FontWeight.Bold
-                    )
-                }
-            },
-
-            bottomBar = {
-
-                NavigationBar(
-                    containerColor =
-                        FridayCard
-                ) {
-
-                    screens.forEachIndexed {
-                            index,
-                            screen ->
-
-                        NavigationBarItem(
-                            selected =
-                                selectedScreen ==
-                                        index,
-
-                            onClick = {
-                                selectedScreen =
-                                    index
+                    label = "ScreenTransition"
+                ) { targetScreen ->
+                    when (targetScreen) {
+                        0 -> HomeScreen(
+                            repository = controller.nutritionRepository,
+                            waterRepository = controller.waterRepository,
+                            todoRepository = controller.todoRepository,
+                            healthConnectRepository = controller.healthConnectRepository,
+                            onOpenAssistant = {
+                                restoredMessages = emptyList()
+                                assistantMessages = emptyList()
+                                activeConversationId = null
+                                startVoiceDirectly = false
+                                controller.clearAssistantConversation()
+                                showAssistant = true
                             },
-
-                            icon = {
-                                Text(
-                                    text =
-                                        icons[index]
-                                )
+                            onOpenVoice = {
+                                restoredMessages = emptyList()
+                                assistantMessages = emptyList()
+                                activeConversationId = null
+                                startVoiceDirectly = true
+                                controller.clearAssistantConversation()
+                                showAssistant = true
                             },
-
-                            label = {
-                                Text(
-                                    screen
-                                )
+                            onNavigateToNutrition = { target ->
+                                nutritionScrollTarget = target
+                                selectedScreen = 3
                             },
+                            onNavigateToHealth = { tab ->
+                                healthInitialTab = tab
+                                selectedScreen = 2
+                            },
+                            onNavigateToTasks = {
+                                tasksScrollTarget = "todo"
+                                selectedScreen = 4
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                            colors =
-                                NavigationBarItemDefaults
-                                    .colors(
-                                        selectedIconColor =
-                                            FridayCyan,
+                        1 -> LoomRoute(
+                            buildDay = controller::buildLoomDay,
+                            quickLogActions = LoomQuickLogActions(
+                                onLogWater = controller::quickLogWater,
+                                onLogMeal = controller::quickLogEstimatedMeal,
+                                onLogTodo = controller::quickLogTodo,
+                                onLogJournal = controller::quickLogJournal
+                            ),
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                                        selectedTextColor =
-                                            FridayCyan,
+                        2 -> HealthScreen(
+                            repository = controller.healthConnectRepository,
+                            syncer = controller.healthConnectArchiveSyncer,
+                            initialTab = healthInitialTab,
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                                        indicatorColor =
-                                            FridayCardLight,
+                        3 -> NutritionScreen(
+                            repository = controller.nutritionRepository,
+                            waterRepository = controller.waterRepository,
+                            scrollToTarget = nutritionScrollTarget,
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                                        unselectedIconColor =
-                                            FridayMuted,
+                        4 -> TasksScreen(
+                            todoRepository = controller.todoRepository,
+                            goalRepository = controller.goalRepository,
+                            reminderRepository = controller.reminderRepository,
+                            usageRepository = controller.usageRepository,
+                            usageRefreshKey = usageRefreshKey,
+                            onOpenJournal = { showJournal = true },
+                            scrollToTarget = tasksScrollTarget,
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                                        unselectedTextColor =
-                                            FridayMuted
-                                    )
+                        else -> SettingsScreen(
+                            settings = controller.settingsRepository,
+                            alarmRepository = controller.alarmRepository,
+                            systemController = controller.systemController,
+                            proactiveDao = controller.proactiveDao,
+                            protocolEngine = controller.protocolEngine,
+                            driveSyncStatusRepository = controller.driveSyncStatusRepository,
+                            sovereignMeshCoordinator = controller.sovereignMeshCoordinator,
+                            spotifyAuth = controller.spotifyAuth,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
             }
 
-        ) { innerPadding ->
+            // Dynamic Island Pill at Top Center
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp)
+                    .zIndex(20f),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                com.health.friday.ui.components.FridayDynamicIsland()
+            }
 
-            when (selectedScreen) {
+            // Pull-String Light Switch hanging from the top right
+            FridayPullStringSwitch(
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = onToggleTheme,
+                modifier = Modifier.zIndex(25f)
+            )
 
-                0 ->
-                    HomeScreen(
-                        repository =
-                            nutritionRepository,
-
-                        waterRepository =
-                            waterRepository,
-
-                        todoRepository =
-                            todoRepository,
-
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
+            // Floating Frosted Capsule Bottom Dock + Contextual FRIDAY Pill
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                if (selectedScreen != 0) {
+                    Surface(
+                        modifier = Modifier
+                            .shadow(
+                                elevation = 12.dp,
+                                shape = RoundedCornerShape(50),
+                                ambientColor = FridayRoyalBlue.copy(alpha = 0.35f),
+                                spotColor = FridayRoyalBlue.copy(alpha = 0.35f)
                             )
-                    )
-
-                1 ->
-                    LoomRoute(
-                        modifier = Modifier.padding(innerPadding)
-                    )
-
-                2 ->
-                    HealthScreen(
-                        repository =
-                            healthConnectRepository,
-                        syncer =
-                            healthConnectArchiveSyncer,
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                restoredMessages = emptyList()
+                                assistantMessages = emptyList()
+                                activeConversationId = null
+                                startVoiceDirectly = false
+                                controller.clearAssistantConversation()
+                                showAssistant = true
+                            },
+                        shape = RoundedCornerShape(50),
+                        color = Color.Transparent
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(FridayRoyalBlue, FridaySky)
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Open FRIDAY",
+                                tint = FridayPureWhite,
+                                modifier = Modifier.size(17.dp)
                             )
-                    )
-
-                3 ->
-                    NutritionScreen(
-                        repository =
-                            nutritionRepository,
-
-                        waterRepository =
-                            waterRepository,
-
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
+                            Text(
+                                text = "FRIDAY",
+                                color = FridayPureWhite,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                    )
+                        }
+                    }
+                }
 
-                4 ->
-                    TasksScreen(
-                        todoRepository =
-                            todoRepository,
+                val currentNavStyle = controller.settingsRepository.getNavStyle()
 
-                        goalRepository =
-                            goalRepository,
-
-                        usageRepository =
-                            usageRepository,
-
-                        usageRefreshKey =
-                            usageRefreshKey,
-
-                        onOpenJournal = {
-                            showJournal =
-                                true
-                        },
-
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
-                            )
-                    )
-
-                else ->
-                    SettingsScreen(
-                        settings =
-                            settingsRepository,
-                        alarmRepository =
-                            alarmRepository,
-                        systemController =
-                            systemController,
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
-                            )
-                    )
+                com.health.friday.ui.components.DynamicNavigationBar(
+                    navStyle = currentNavStyle,
+                    selectedScreen = selectedScreen,
+                    onSelectScreen = { selectedScreen = it }
+                )
             }
         }
     }
@@ -993,8 +853,10 @@ private fun ChatHistoryScreen(
 
                         Card(
                             modifier =
-                                Modifier.fillMaxWidth(),
-
+                                Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, FridayBorder, RoundedCornerShape(22.dp)),
+                            shape = RoundedCornerShape(22.dp),
                             colors =
                                 CardDefaults
                                     .cardColors(

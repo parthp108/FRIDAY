@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -27,6 +28,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -42,20 +44,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.health.friday.data.local.FridayDatabase
 import com.health.friday.data.local.Goal
 import com.health.friday.data.local.Reminder
 import com.health.friday.device.DeviceUsageRepository
 import com.health.friday.device.PhoneUsageCard
 import com.health.friday.reminders.ReminderRepository
-import com.health.friday.reminders.ReminderScheduler
 import com.health.friday.ui.components.ScreenHeader
+import com.health.friday.ui.components.fridayGlassBackdrop
 import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.theme.FridayBorder
 import com.health.friday.ui.theme.FridayCard
 import com.health.friday.ui.theme.FridayCyan
 import com.health.friday.ui.theme.FridayGreen
 import com.health.friday.ui.theme.FridayMuted
 import com.health.friday.ui.theme.FridayOrange
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRoyalBlue
 import com.health.friday.ui.theme.FridayText
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -67,10 +71,12 @@ import java.util.concurrent.TimeUnit
 fun TasksScreen(
     todoRepository: TodoRepository,
     goalRepository: GoalRepository,
+    reminderRepository: ReminderRepository,
     usageRepository: DeviceUsageRepository,
     usageRefreshKey: Int,
     onOpenJournal: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTarget: String? = null
 ) {
     val context =
         androidx.compose.ui.platform.LocalContext.current
@@ -78,26 +84,17 @@ fun TasksScreen(
     val scope =
         rememberCoroutineScope()
 
-    /*
-     * The reminder system uses the same Room database as
-     * the rest of FRIDAY. No second database is created.
-     */
-    val reminderRepository =
-        remember(context) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var isTodoHighlighted by remember { mutableStateOf(false) }
 
-            val database =
-                FridayDatabase.getDatabase(
-                    context
-                )
-
-            ReminderRepository(
-                reminderDao =
-                    database.reminderDao(),
-
-                scheduler =
-                    ReminderScheduler(context)
-            )
+    LaunchedEffect(scrollToTarget) {
+        if (scrollToTarget == "todo") {
+            listState.animateScrollToItem(index = 2)
+            isTodoHighlighted = true
+            kotlinx.coroutines.delay(2500)
+            isTodoHighlighted = false
         }
+    }
 
     val todosFlow =
         remember(todoRepository) {
@@ -142,16 +139,17 @@ fun TasksScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(FridayBackground),
+            .fridayGlassBackdrop(),
 
         contentPadding =
             PaddingValues(
                 start = 18.dp,
                 top = 18.dp,
                 end = 18.dp,
-                bottom = 96.dp
+                bottom = 112.dp
             ),
 
         verticalArrangement =
@@ -198,32 +196,42 @@ fun TasksScreen(
         }
 
         item {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(
+                        width = if (isTodoHighlighted) 2.dp else 0.dp,
+                        color = if (isTodoHighlighted) FridayCyan else androidx.compose.ui.graphics.Color.Transparent,
+                        shape = RoundedCornerShape(18.dp)
+                    )
+            ) {
+                AddRow(
+                    placeholder = "What needs to be done?",
 
-            AddRow(
-                placeholder = "What needs to be done?",
+                    value =
+                        todoInput,
 
-                value =
-                    todoInput,
+                    onValueChange = {
+                        todoInput = it
+                    },
 
-                onValueChange = {
-                    todoInput = it
-                },
+                    onAdd = {
 
-                onAdd = {
+                        val title =
+                            todoInput
 
-                    val title =
-                        todoInput
+                        todoInput = ""
 
-                    todoInput = ""
+                        scope.launch {
 
-                    scope.launch {
-
-                        todoRepository.addTodo(
-                            title
-                        )
+                            todoRepository.addTodo(
+                                title
+                            )
+                        }
                     }
-                }
-            )
+                )
+            }
         }
 
         if (todos.isEmpty()) {
@@ -571,16 +579,18 @@ private fun EmptyHint(
 ) {
     Card(
         modifier =
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .border(1.dp, FridayBorder, RoundedCornerShape(22.dp)),
 
         shape =
-            RoundedCornerShape(16.dp),
+            RoundedCornerShape(22.dp),
 
         colors =
             CardDefaults.cardColors(
                 containerColor =
                     FridayCard.copy(
-                        alpha = 0.55f
+                        alpha = 0.6f
                     )
             )
     ) {
@@ -650,7 +660,7 @@ private fun AddRow(
                 true,
 
             shape =
-                RoundedCornerShape(16.dp),
+                RoundedCornerShape(18.dp),
 
             colors =
                 OutlinedTextFieldDefaults.colors(
@@ -658,9 +668,13 @@ private fun AddRow(
                         FridayCyan,
 
                     unfocusedBorderColor =
-                        FridayMuted.copy(
-                            alpha = 0.35f
-                        ),
+                        FridayBorder,
+
+                    focusedContainerColor =
+                        FridayCard,
+
+                    unfocusedContainerColor =
+                        FridayCard,
 
                     focusedTextColor =
                         FridayText,
@@ -681,23 +695,23 @@ private fun AddRow(
                 value.isNotBlank(),
 
             modifier =
-                Modifier.height(56.dp),
+                Modifier.height(54.dp),
 
             shape =
-                RoundedCornerShape(16.dp),
+                RoundedCornerShape(50),
 
             contentPadding =
                 PaddingValues(
-                    horizontal = 18.dp
+                    horizontal = 20.dp
                 ),
 
             colors =
                 ButtonDefaults.buttonColors(
                     containerColor =
-                        FridayCyan,
+                        FridayRoyalBlue,
 
                     contentColor =
-                        FridayBackground,
+                        FridayPureWhite,
 
                     disabledContainerColor =
                         FridayCard,
@@ -709,16 +723,13 @@ private fun AddRow(
 
             Text(
                 text =
-                    "ADD",
+                    "Add",
 
                 fontSize =
-                    12.sp,
+                    13.sp,
 
                 fontWeight =
-                    FontWeight.Bold,
-
-                letterSpacing =
-                    0.8.sp
+                    FontWeight.SemiBold
             )
         }
     }
@@ -732,10 +743,12 @@ private fun ReminderRow(
 ) {
     Card(
         modifier =
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .border(1.dp, FridayBorder, RoundedCornerShape(22.dp)),
 
         shape =
-            RoundedCornerShape(16.dp),
+            RoundedCornerShape(22.dp),
 
         colors =
             CardDefaults.cardColors(
@@ -1063,10 +1076,12 @@ private fun GoalDateButton(
             },
 
             modifier =
-                Modifier.weight(1f),
+                Modifier
+                    .weight(1f)
+                    .border(1.dp, FridayBorder, RoundedCornerShape(18.dp)),
 
             shape =
-                RoundedCornerShape(15.dp),
+                RoundedCornerShape(18.dp),
 
             colors =
                 ButtonDefaults.buttonColors(
@@ -1182,10 +1197,12 @@ private fun GoalRow(
 
     Card(
         modifier =
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .border(1.dp, FridayBorder, RoundedCornerShape(22.dp)),
 
         shape =
-            RoundedCornerShape(18.dp),
+            RoundedCornerShape(22.dp),
 
         colors =
             CardDefaults.cardColors(
@@ -1224,13 +1241,13 @@ private fun GoalRow(
                     colors =
                         CheckboxDefaults.colors(
                             checkedColor =
-                                FridayGreen,
+                                FridayRoyalBlue,
 
                             uncheckedColor =
                                 FridayMuted,
 
                             checkmarkColor =
-                                FridayBackground
+                                FridayPureWhite
                         )
                 )
 
@@ -1388,10 +1405,12 @@ private fun CheckRow(
 ) {
     Card(
         modifier =
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .border(1.dp, FridayBorder, RoundedCornerShape(22.dp)),
 
         shape =
-            RoundedCornerShape(16.dp),
+            RoundedCornerShape(22.dp),
 
         colors =
             CardDefaults.cardColors(
@@ -1425,13 +1444,13 @@ private fun CheckRow(
                 colors =
                     CheckboxDefaults.colors(
                         checkedColor =
-                            FridayGreen,
+                            FridayRoyalBlue,
 
                         uncheckedColor =
                             FridayMuted,
 
                         checkmarkColor =
-                            FridayBackground
+                            FridayPureWhite
                     )
             )
 
@@ -1508,13 +1527,14 @@ private fun JournalCard(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .border(1.dp, FridayBorder, RoundedCornerShape(22.dp))
                 .clickable(
                     onClick =
                         onClick
                 ),
 
         shape =
-            RoundedCornerShape(18.dp),
+            RoundedCornerShape(22.dp),
 
         colors =
             CardDefaults.cardColors(
@@ -1678,6 +1698,7 @@ private fun goalDateStatus(
     }
 }
 
+@Composable
 private fun goalStatusColor(
     targetDate: Long,
     isDone: Boolean

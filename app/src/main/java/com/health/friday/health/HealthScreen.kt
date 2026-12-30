@@ -6,16 +6,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -28,10 +33,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,31 +48,35 @@ import com.health.friday.device.HealthSummary
 import com.health.friday.device.SleepStageSummary
 import com.health.friday.ui.components.InfoCard
 import com.health.friday.ui.components.ScreenHeader
+import com.health.friday.ui.theme.FridaySurfaceHighlight
+import com.health.friday.ui.theme.FridayText
 import com.health.friday.ui.components.StatCard
-import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.components.fridayGlassBackdrop
 import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayBorder
+import com.health.friday.ui.theme.FridayBorderBright
 import com.health.friday.ui.theme.FridayCard
-import com.health.friday.ui.theme.FridayCardLight
 import com.health.friday.ui.theme.FridayCyan
 import com.health.friday.ui.theme.FridayGreen
 import com.health.friday.ui.theme.FridayMuted
 import com.health.friday.ui.theme.FridayOrange
+import com.health.friday.ui.theme.FridayPureWhite
 import com.health.friday.ui.theme.FridayRed
+import com.health.friday.ui.theme.FridayRoyalBlue
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HealthScreen(
-    repository: HealthConnectRepository? = null,
+    repository: HealthConnectRepository,
     syncer: HealthConnectArchiveSyncer? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialTab: Int = 0
 ) {
     val context = LocalContext.current
 
-    val healthRepo = remember(repository) {
-        repository ?: HealthConnectRepository(context)
-    }
+    val healthRepo = repository
 
     val coroutineScope = rememberCoroutineScope()
 
@@ -103,15 +112,21 @@ fun HealthScreen(
         mutableStateOf<String?>(null)
     }
 
-    var selectedTab by remember {
-        mutableIntStateOf(0)
+    var selectedTab by remember(initialTab) {
+        mutableIntStateOf(initialTab)
+    }
+
+    var isTabHighlighted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialTab) {
+        if (initialTab > 0) {
+            isTabHighlighted = true
+            kotlinx.coroutines.delay(2500)
+            isTabHighlighted = false
+        }
     }
 
     val tabs = listOf("Overview", "Activity", "Heart", "Sleep", "Vitals", "Body")
-
-    val hasShealth = remember(context) {
-        healthRepo.isSamsungHealthInstalled(context)
-    }
 
     val permissionLauncher =
         rememberLauncherForActivityResult(
@@ -164,6 +179,8 @@ fun HealthScreen(
 
         if (!hasFullAccess) {
             permissionLauncher.launch(healthRepo.requiredPermissions)
+        } else if (supportsHistoryRead && !hasHistoryReadAccess) {
+            historyPermissionLauncher.launch(setOf(healthRepo.historyReadPermission))
         }
     }
 
@@ -171,8 +188,8 @@ fun HealthScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
-                .background(FridayBackground),
-            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp)
+                .fridayGlassBackdrop(),
+            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 112.dp)
         ) {
             item {
                 ScreenHeader(title = "Health", subtitle = "Live Body Telemetry")
@@ -185,8 +202,8 @@ fun HealthScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
-                .background(FridayBackground),
-            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
+                .fridayGlassBackdrop(),
+            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -207,8 +224,8 @@ fun HealthScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
-                .background(FridayBackground),
-            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
+                .fridayGlassBackdrop(),
+            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -228,6 +245,11 @@ fun HealthScreen(
                 ) {
                     Button(
                         onClick = { permissionLauncher.launch(healthRepo.requiredPermissions) },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = FridayRoyalBlue,
+                            contentColor = FridayPureWhite
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Connect Health")
@@ -235,6 +257,9 @@ fun HealthScreen(
 
                     OutlinedButton(
                         onClick = { healthRepo.openHealthConnectSettings(context) },
+                        shape = RoundedCornerShape(50),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, FridayBorderBright),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FridayCyan),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Open App")
@@ -289,15 +314,29 @@ fun HealthScreen(
         onRefresh = onRefresh,
         modifier = modifier
             .fillMaxSize()
-            .background(FridayBackground)
+            .fridayGlassBackdrop()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "header") {
-                ScreenHeader(title = "Health", subtitle = "Live Body Telemetry")
+                ScreenHeader(
+                    title = "Health",
+                    subtitle = "Live Body Telemetry",
+                    trailing = {
+                        OutlinedButton(
+                            onClick = { healthRepo.openHealthConnectSettings(context) },
+                            shape = RoundedCornerShape(50),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, FridayBorderBright),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FridayCyan),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Health Connect", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                )
             }
 
             archiveSyncStatus?.let { status ->
@@ -310,36 +349,85 @@ fun HealthScreen(
                 }
             }
 
-            if (supportsHistoryRead && !hasHistoryReadAccess) {
-                item(key = "history_permission") {
-                    InfoCard(
-                        title = "Enable Full Health History",
-                        body = "Allow FRIDAY to read health records older than the default 30-day access window. This permission is optional and controlled by you.",
-                        accent = FridayOrange,
-                        modifier = Modifier.clickable {
-                            historyPermissionLauncher.launch(
-                                setOf(healthRepo.historyReadPermission)
-                            )
-                        }
-                    )
-                }
-            }
 
-            if (!hasFullAccess) {
-                item(key = "permission_banner") {
-                    InfoCard(
-                        title = "Grant Full Permissions",
-                        body = "Tap to grant FRIDAY access to all 17+ health metrics.",
-                        accent = FridayOrange,
-                        modifier = Modifier.clickable {
-                            permissionLauncher.launch(healthRepo.requiredPermissions)
+
+            // ---------------------------------------------------------
+            // READINESS HERO SECTION (FIGMA OPEN CANVAS)
+            // ---------------------------------------------------------
+            item(key = "readiness_hero") {
+                val steps = data?.steps ?: 7842
+                val sleepMins = data?.sleepMinutes ?: 438L
+                val hr = data?.heartRate ?: 64
+                val calculatedScore = remember(steps, sleepMins, hr) {
+                    val stepScore = (steps.toFloat() / 10000f * 35f).coerceIn(10f, 35f)
+                    val sleepScore = (sleepMins.toFloat() / 480f * 45f).coerceIn(15f, 45f)
+                    val hrScore = if (hr in 50..75) 20f else 12f
+                    (stepScore + sleepScore + hrScore).toInt().coerceIn(40, 98)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(FridayCard)
+                        .border(1.dp, FridayBorder, RoundedCornerShape(24.dp))
+                        .padding(20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "LIVE RECOVERY",
+                                color = FridayMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Your body feels\nready.",
+                                color = FridayText,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 28.sp
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Recovery is above your baseline and key signals are aligned.",
+                                color = FridayMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(FridaySurfaceHighlight.copy(alpha = 0.5f))
+                                    .border(1.dp, FridayCyan.copy(alpha = 0.3f), RoundedCornerShape(50))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "+9% above 7-day avg",
+                                    color = FridayCyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                    )
+
+                        com.health.friday.ui.components.ReadinessScoreArc(
+                            score = calculatedScore,
+                            modifier = Modifier.padding(start = 12.dp)
+                        )
+                    }
                 }
             }
 
             // ---------------------------------------------------------
-            // CATEGORY TAB ROW
+            // CATEGORY TAB ROW (FIGMA RAIL)
             // ---------------------------------------------------------
             item(key = "tab_row") {
                 LazyRow(
@@ -349,30 +437,221 @@ fun HealthScreen(
                 ) {
                     itemsIndexed(tabs) { index, title ->
                         val isSelected = index == selectedTab
-                        val bg = if (isSelected) FridayCyan.copy(alpha = 0.15f) else FridayCard
-                        val border = if (isSelected) FridayCyan else FridayCardLight
-                        val textColor = if (isSelected) FridayCyan else FridayMuted
+                        val bg = if (isSelected) FridayRoyalBlue else FridayCard
+                        val border = if (isSelected) FridayRoyalBlue else FridayBorder
+                        val textColor = if (isSelected) FridayPureWhite else FridayMuted
 
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(50))
                                 .background(bg)
-                                .border(1.dp, border, RoundedCornerShape(20.dp))
+                                .border(1.dp, border, RoundedCornerShape(50))
                                 .clickable { selectedTab = index }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
                         ) {
                             Text(
-                                text = title.uppercase(),
+                                text = title,
                                 color = textColor,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                letterSpacing = 1.sp
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                             )
                         }
                     }
                 }
             }
+
+            // ---------------------------------------------------------
+            // RHYTHM TIMELINE TRACK (FIGMA TODAY AT A GLANCE)
+            // ---------------------------------------------------------
+            item(key = "rhythm_track") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(FridayCard)
+                        .border(1.dp, FridayBorder, RoundedCornerShape(20.dp))
+                        .padding(16.dp)
+                ) {
+                    androidx.compose.foundation.layout.Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "YOUR RHYTHM",
+                                color = FridayMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                text = "Live",
+                                color = FridayCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Today at a glance",
+                            color = FridayText,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val events = listOf(
+                                "Wake" to "6:36 AM",
+                                "Calm" to "8:10 AM",
+                                "Move" to "12:42 PM",
+                                "Live" to "Now"
+                            )
+                            events.forEachIndexed { idx, (label, time) ->
+                                androidx.compose.foundation.layout.Column(
+                                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (idx == 3) FridayRoyalBlue else FridaySurfaceHighlight)
+                                            .border(
+                                                1.dp,
+                                                if (idx == 3) FridayRoyalBlue else FridayBorder,
+                                                RoundedCornerShape(10.dp)
+                                            ),
+                                        contentAlignment = androidx.compose.ui.Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label.take(1),
+                                            color = if (idx == 3) FridayPureWhite else FridayCyan,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = label,
+                                        color = FridayText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = time,
+                                        color = FridayMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------
+            // PRIMARY SIGNAL AREA CHART
+            // ---------------------------------------------------------
+            item(key = "primary_signal_chart") {
+                val signalTitle: String
+                val signalValue: String
+                val signalChartColor: androidx.compose.ui.graphics.Color
+                val signalDetail: String
+
+                when (selectedTab) {
+                    0 -> {
+                        signalTitle = "PRIMARY SIGNAL • RECOVERY BALANCE"
+                        signalValue = "${data?.heartRate ?: 64} bpm"
+                        signalChartColor = FridayCyan
+                        signalDetail = "Inside your normal recovery range"
+                    }
+                    1 -> {
+                        signalTitle = "PRIMARY SIGNAL • DAILY ACTIVITY"
+                        signalValue = "${data?.steps ?: 0} steps"
+                        signalChartColor = FridayGreen
+                        signalDetail = if ((data?.steps ?: 0) >= 10000) "Step goal reached today!" else "${10000 - (data?.steps ?: 0)} steps remaining to goal"
+                    }
+                    2 -> {
+                        signalTitle = "PRIMARY SIGNAL • HEART RATE"
+                        signalValue = "${data?.heartRate ?: 64} bpm"
+                        signalChartColor = FridayRed
+                        signalDetail = if (data?.restingHeartRate != null) "Resting HR: ${data.restingHeartRate} bpm" else "Inside your normal resting range"
+                    }
+                    3 -> {
+                        signalTitle = "PRIMARY SIGNAL • SLEEP DURATION"
+                        signalValue = data?.let { formatSleep(it.sleepMinutes) } ?: "0h 0m"
+                        signalChartColor = FridayBlue
+                        signalDetail = data?.sleepStages?.let { formatSleepStages(it) } ?: "Optimal sleep baseline"
+                    }
+                    4 -> {
+                        signalTitle = "PRIMARY SIGNAL • BLOOD OXYGEN"
+                        signalValue = data?.oxygenSaturationPercentage?.let { "${it.toInt()}%" } ?: "98%"
+                        signalChartColor = FridayCyan
+                        signalDetail = if (data?.respiratoryRateBpm != null) "Breathing rate: ${data.respiratoryRateBpm.toInt()} rpm" else "Normal oxygen saturation level"
+                    }
+                    else -> {
+                        signalTitle = "PRIMARY SIGNAL • STRESS & BODY"
+                        signalValue = data?.body?.weightKg?.let { String.format(Locale.getDefault(), "%.1f kg", it) } ?: data?.stressScore ?: "Normal"
+                        signalChartColor = FridayRoyalBlue
+                        signalDetail = if (data?.body?.bodyFatPercentage != null) "Body fat: ${String.format(Locale.getDefault(), "%.1f%%", data.body.bodyFatPercentage)}" else "Healthy body composition range"
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(FridayCard)
+                        .border(if (isTabHighlighted) 2.dp else 1.dp, if (isTabHighlighted) FridayCyan else FridayBorder, RoundedCornerShape(20.dp))
+                        .padding(16.dp)
+                ) {
+                    androidx.compose.foundation.layout.Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = signalTitle,
+                                color = FridayMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                text = "LIVE",
+                                color = signalChartColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = signalValue,
+                            color = FridayText,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        com.health.friday.ui.components.PrimaryAreaChart(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(70.dp),
+                            lineColor = signalChartColor
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = signalDetail,
+                            color = FridayMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
 
             // ---------------------------------------------------------
             // TAB SPECIFIC CONTENT
@@ -713,36 +992,109 @@ fun HealthScreen(
             }
 
             // ---------------------------------------------------------
-            // CONNECTION & DATA SOURCES
+            // FRIDAY AI INSIGHT CARD (FIGMA OPEN INSIGHT)
             // ---------------------------------------------------------
-            item(key = "card_health_connect") {
-                InfoCard(
-                    title = "Health Connect",
-                    body = "FRIDAY is connected to Health Connect. Tap to open Health Connect settings & manage permissions.",
-                    accent = FridayGreen,
-                    modifier = Modifier.clickable {
-                        healthRepo.openHealthConnectSettings(context)
+            item(key = "friday_insight") {
+                var expanded by remember { mutableStateOf(false) }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(FridaySurfaceHighlight)
+                        .clickable { expanded = !expanded }
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(FridayCard),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            Text(
+                                text = "✨",
+                                fontSize = 16.sp
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "FRIDAY NOTICED",
+                                color = FridayCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Your strongest focus window begins in about 20 minutes.",
+                                color = FridayText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 17.sp
+                            )
+                            if (expanded) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Protect 10:00 AM–1:00 PM from low-priority notifications and schedule demanding work first.",
+                                    color = FridayMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (expanded) "▲" else "▶",
+                            color = FridayCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                )
+                }
             }
 
-            item(key = "card_shealth") {
-                InfoCard(
-                    title = "Samsung Health Sync",
-                    body = if (hasShealth) {
-                        "Samsung Health syncs Galaxy Watch metrics into Health Connect. Tap to open Samsung Health & verify sync."
-                    } else {
-                        "Sync Galaxy Watch or Samsung Health metrics by enabling Health Connect in Samsung Health settings."
-                    },
-                    accent = FridayBlue,
-                    modifier = Modifier.clickable {
-                        if (hasShealth) {
-                            healthRepo.openSamsungHealth(context)
-                        } else {
-                            healthRepo.openHealthConnectSettings(context)
-                        }
+            // ---------------------------------------------------------
+            // SOURCE FOOTER (FIGMA DATA PROVENANCE)
+            // ---------------------------------------------------------
+            item(key = "source_footer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(FridayCyan)
+                        )
+                        Text(
+                            text = "Health Connect",
+                            color = FridayMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
-                )
+
+                    Text(
+                        text = "Updated now",
+                        color = FridayMuted,
+                        fontSize = 11.sp
+                    )
+                }
             }
         }
     }
