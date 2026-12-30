@@ -62,8 +62,42 @@ class JournalRepository(
         }
     }
 
-    // Not used yet: the "Send with feedback" flow will call this
-    // once the AI client exists.
+    suspend fun updateEntryText(
+        entry: JournalEntry,
+        newText: String
+    ): JournalEntry? {
+        val cleanText = newText.trim()
+        if (cleanText.isEmpty()) return null
+
+        embedder.initialize()
+        val embedding = embedder.embed(cleanText)
+        val embeddingJson = embedding?.let {
+            val array = JSONArray()
+            it.forEach { floatVal -> array.put(floatVal.toDouble()) }
+            array.toString()
+        }
+
+        val updated = entry.copy(text = cleanText, embeddingJson = embeddingJson)
+        val writer = cloudSyncWriter
+
+        return if (writer == null) {
+            journalDao.update(updated)
+            updated
+        } else {
+            writer.upsert(
+                entityType = CloudSyncEntityTypes.JOURNAL_ENTRY,
+                entityId = updated.syncId
+            ) { hlc ->
+                val stamped = updated.copy(syncHlc = hlc)
+                journalDao.update(stamped)
+                CloudSyncMutation(
+                    value = stamped,
+                    payload = stamped.toCloudSyncPayload()
+                )
+            }
+        }
+    }
+
     suspend fun attachFeedback(
         entry: JournalEntry,
         feedback: String

@@ -38,6 +38,21 @@ class FakeProactiveDao : ProactiveDao {
         return inserted.id
     }
 
+    override suspend fun updateProtocol(protocol: ProtocolEntity) {
+        val index = protocols.indexOfFirst { it.id == protocol.id }
+        if (index >= 0) protocols[index] = protocol
+    }
+
+    override suspend fun deleteProtocol(protocol: ProtocolEntity) {
+        protocols.removeAll { it.id == protocol.id }
+    }
+
+    override fun observeAllProtocols(): Flow<List<ProtocolEntity>> =
+        flowOf(protocols.sortedByDescending { it.id })
+
+    override suspend fun getAllProtocolsNow(): List<ProtocolEntity> =
+        protocols.sortedByDescending { it.id }
+
     override suspend fun getActiveProtocols(): List<ProtocolEntity> = protocols.filter { it.isEnabled }
     override suspend fun getProtocolById(id: Long): ProtocolEntity? = protocols.find { it.id == id }
     override suspend fun getProtocolCount(): Int = protocols.size

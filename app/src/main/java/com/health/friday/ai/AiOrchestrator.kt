@@ -7,7 +7,6 @@ import com.health.friday.data.local.DailySignalsDao
 import com.health.friday.domain.SignalsBuilder
 import com.health.friday.memory.MemoryFactDao
 import com.health.friday.memory.graph.GraphManager
-import com.health.friday.memory.graph.MemoryRetriever
 import com.health.friday.memory.rag.FridayEmbedder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,21 +57,33 @@ class AiOrchestrator(
             // 2. Process tool calls loop
             while (response.toolCalls.isNotEmpty() && rounds < MAX_TOOL_ROUNDS) {
                 for (call in response.toolCalls) {
-                    val signature = call.name + "|" + call.arguments.toSortedMap()
-                    val result = when {
+                    val normalizedArgs = call.arguments.entries
+                        .filter { it.value.isNotBlank() }
+                        .associate { it.key.trim().lowercase() to it.value.trim().lowercase() }
+                        .toSortedMap()
+                    val signature = "${call.name}|$normalizedArgs"
+                    val outcome = when {
                         totalToolCalls >= MAX_TOOL_CALLS_PER_RESPONSE ->
-                            "SKIPPED: Tool call limit reached. Nothing was executed."
+                            AiToolOutcome.Skipped("Tool call limit reached. Nothing was executed.")
                         !executed.add(signature) ->
-                            "SKIPPED: Identical call already ran this turn. Nothing was executed again."
+                            AiToolOutcome.Skipped("Identical call already ran this turn. Nothing was executed again.")
                         else -> {
                             totalToolCalls++
                             runTool(call)
                         }
                     }
+                    val toolMessage = when (outcome) {
+                        is AiToolOutcome.Success ->
+                            "Tool '${call.name}' succeeded: ${outcome.message}. Now reply to the user naturally in character."
+                        is AiToolOutcome.Skipped ->
+                            "Tool '${call.name}' did NOT run (SKIPPED: ${outcome.message}). Explain clearly without claiming an action succeeded."
+                        is AiToolOutcome.Failure ->
+                            "Tool '${call.name}' did NOT run (FAILED: ${outcome.message}). Explain the failure honestly without claiming success."
+                    }
                     conversation.add(
                         AiMessage(
                             role = "tool",
-                            content = "Tool '${call.name}' succeeded: $result. Now reply to the user naturally in character."
+                            content = toolMessage
                         )
                     )
                 }
@@ -142,14 +153,13 @@ class AiOrchestrator(
 
         val relevantMemories = mutableListOf<String>()
         runCatching {
-            if (graphManager != null && embedder != null) {
-                graphManager.initialize()
-                val activeNodes = graphManager.getAllActiveNodes()
-                if (activeNodes.isNotEmpty()) {
-                    val retriever = MemoryRetriever(embedder)
-                    val ranked = retriever.scoreAndRank(activeNodes, userMessage, maxResults = 2)
-                    relevantMemories.addAll(ranked.map { it.first.rawText })
-                }
+            if (graphManager != null) {
+                val connected = graphManager.queryConnectedMemories(
+                    query = userMessage,
+                    maxResults = 3,
+                    maxHops = 2
+                )
+                relevantMemories.addAll(connected)
             }
             if (relevantMemories.isEmpty()) {
                 val facts = memoryFactDao.getAllFacts()
@@ -182,18 +192,30 @@ class AiOrchestrator(
             Read this journal entry and respond naturally, like a good friend.
             Reply in 1–3 sentences. Show you understood it. Do not diagnose, invent details,
             force advice, use emojis, start with a greeting, or mention being an AI.
-            Return only the response that should appear under the journal entry.
+            Return only plain text feedback (never call tools).
 
             Journal entry:
             $cleanText
         """.trimIndent()
 
-        val response = aiClient.sendMessage(
+        var response = aiClient.sendMessage(
             messages = listOf(AiMessage(role = "user", content = request)),
             context = AiContext(section = "journal")
         )
 
-        if (response.toolCalls.isNotEmpty()) {
+        if (response.toolCalls.isNotEmpty() && response.message.isBlank()) {
+            response = aiClient.sendMessage(
+                messages = listOf(
+                    AiMessage(
+                        role = "user",
+                        content = "Reply in 1-3 plain-text empathetic sentences to this reflection (no JSON, no tools):\n$cleanText"
+                    )
+                ),
+                context = AiContext(section = "journal_plain")
+            )
+        }
+
+        if (response.toolCalls.isNotEmpty() && response.message.isBlank()) {
             throw IllegalStateException("Journal feedback unexpectedly requested an app tool")
         }
 
@@ -211,28 +233,33 @@ class AiOrchestrator(
         conversation.clear()
     }
 
-    private suspend fun runTool(toolCall: AiToolCall): String {
+    private suspend fun runTool(toolCall: AiToolCall): AiToolOutcome {
         val tool = toolRegistry.getTool(toolCall.name)
-            ?: return "FAILED: Unknown tool '${toolCall.name}'. Nothing was executed."
+            ?: return AiToolOutcome.Failure("Unknown tool '${toolCall.name}'. Nothing was executed.")
 
         val missingRequired = tool.parameters
             .filter { it.required }
             .filter { toolCall.arguments[it.name].isNullOrBlank() }
 
         if (missingRequired.isNotEmpty()) {
-            return "FAILED: Missing required parameter(s): " +
+            return AiToolOutcome.Failure(
+                "Missing required parameter(s): " +
                     missingRequired.joinToString { it.name } +
                     ". Nothing was executed."
+            )
         }
 
         return try {
-            actionRecorder.execute(toolCall.name, toolCall.arguments) {
-                tool.execute(toolCall.arguments)
+            actionRecorder.executeOutcome(toolCall.name, toolCall.arguments) {
+                tool.executeTyped(toolCall.arguments)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            "FAILED: ${e.message ?: e.javaClass.simpleName}"
+            AiToolOutcome.Failure(
+                message = e.message ?: e.javaClass.simpleName,
+                retryable = true
+            )
         }
     }
 

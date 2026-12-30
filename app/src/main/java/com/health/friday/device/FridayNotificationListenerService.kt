@@ -1,8 +1,10 @@
 package com.health.friday.device
 
-import android.service.notification.NotificationListenerService
+import com.health.friday.bridge.FridayNotificationListener
 
-class FridayNotificationListenerService : NotificationListenerService() {
-    // Allows FRIDAY to register as a Notification Listener Service
-    // for "Device & app notifications" in Android Settings.
-}
+/**
+ * Compatibility service entry so granting notification access to either
+ * "FRIDAY Assistant" or "FRIDAY Cross-App Notification Listener" feeds the
+ * unified NotificationIntelligenceStore and reply bridge.
+ */
+class FridayNotificationListenerService : FridayNotificationListener()

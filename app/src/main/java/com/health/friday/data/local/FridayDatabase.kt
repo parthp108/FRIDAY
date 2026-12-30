@@ -10,6 +10,8 @@ import com.health.friday.alarms.Alarm
 import com.health.friday.alarms.AlarmDao
 import com.health.friday.memory.MemoryFactDao
 import com.health.friday.memory.MemoryFactEntity
+import com.health.friday.memory.graph.MemoryRelationDao
+import com.health.friday.memory.graph.MemoryRelationEntity
 import com.health.friday.nutrition.calibration.FoodCalibrationDao
 import com.health.friday.nutrition.calibration.FoodCalibrationEntity
 import com.health.friday.proactive.NudgeHistoryEntity
@@ -342,18 +344,64 @@ private val MIGRATION_21_22 = object : Migration(21, 22) {
     }
 }
 
+private val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        addColumnIfMissing(db, "reminders", "syncId", "TEXT NOT NULL DEFAULT ''")
+        addColumnIfMissing(db, "reminders", "syncHlc", "TEXT")
+        db.execSQL(
+            """
+            UPDATE reminders
+            SET syncId = lower(hex(randomblob(16)))
+            WHERE syncId = ''
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            index_reminders_syncId
+            ON reminders(syncId)
+            """.trimIndent()
+        )
+    }
+}
+
+private val MIGRATION_23_24 = object : Migration(23, 24) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_relations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                subjectFactId INTEGER NOT NULL,
+                predicate TEXT NOT NULL,
+                objectFactId INTEGER NOT NULL,
+                confidenceScore REAL NOT NULL,
+                createdAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS
+            index_memory_relations_subject_object
+            ON memory_relations(subjectFactId, objectFactId)
+            """.trimIndent()
+        )
+    }
+}
+
 @Database(
     entities = [
         Meal::class, WaterEntry::class, Reminder::class, Alarm::class,
         TodoItem::class, Goal::class, JournalEntry::class, ChatConversation::class,
         ChatMessage::class, ActionLogEntity::class, DailySignalsEntity::class,
         FoodCalibrationEntity::class, NudgeHistoryEntity::class, ProtocolEntity::class,
-        MemoryFactEntity::class, CloudSyncOutboxEntity::class, CloudSyncInboxEntity::class,
+        MemoryFactEntity::class, MemoryRelationEntity::class,
+        CloudSyncOutboxEntity::class, CloudSyncInboxEntity::class,
         CloudSyncCursorEntity::class, CloudSyncClockEntity::class,
         HealthRecordArchiveEntity::class, HealthConnectSyncStateEntity::class,
         CloudSyncEntityStateEntity::class, CloudSyncBackfillStateEntity::class
     ],
-    version = 22,
+    version = 24,
     exportSchema = false
 )
 abstract class FridayDatabase : RoomDatabase() {
@@ -372,6 +420,7 @@ abstract class FridayDatabase : RoomDatabase() {
     abstract fun foodCalibrationDao(): FoodCalibrationDao
     abstract fun proactiveDao(): ProactiveDao
     abstract fun memoryFactDao(): MemoryFactDao
+    abstract fun memoryRelationDao(): MemoryRelationDao
     abstract fun cloudSyncDao(): CloudSyncDao
     abstract fun healthConnectArchiveDao(): HealthConnectArchiveDao
 
@@ -398,7 +447,9 @@ abstract class FridayDatabase : RoomDatabase() {
                         MIGRATION_18_19,
                         MIGRATION_19_20,
                         MIGRATION_20_21,
-                        MIGRATION_21_22
+                        MIGRATION_21_22,
+                        MIGRATION_22_23,
+                        MIGRATION_23_24
                     )
                     .fallbackToDestructiveMigration(true)
                     .build()

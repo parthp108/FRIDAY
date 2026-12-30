@@ -26,6 +26,21 @@ class SpotifyAuth(context: Context) {
 
     fun isConnected(): Boolean = !prefs.getString(KEY_REFRESH, null).isNullOrEmpty()
 
+    fun getCachedProfile(): SpotifyProfile? {
+        if (!isConnected()) return null
+        val name = prefs.getString(KEY_PROFILE_NAME, null)?.takeIf { it.isNotBlank() } ?: return null
+        val isPremium = prefs.getBoolean(KEY_PROFILE_PREMIUM, false)
+        return SpotifyProfile(name, isPremium)
+    }
+
+    fun consumeLastLoginError(): String? {
+        val msg = prefs.getString(KEY_LAST_LOGIN_ERROR, null)
+        if (msg != null) {
+            prefs.edit().remove(KEY_LAST_LOGIN_ERROR).apply()
+        }
+        return msg
+    }
+
     /** Opens Spotify's login page in the browser. Returns false if it could not be opened. */
     fun startLogin(): Boolean {
         if (!SpotifyConfig.isConfigured()) return false
@@ -35,6 +50,7 @@ class SpotifyAuth(context: Context) {
         prefs.edit()
             .putString(KEY_PENDING_VERIFIER, verifier)
             .putString(KEY_PENDING_STATE, state)
+            .remove(KEY_LAST_LOGIN_ERROR)
             .apply()
 
         val loginUrl = Uri.parse(AUTHORIZE_URL).buildUpon()
@@ -68,13 +84,14 @@ class SpotifyAuth(context: Context) {
         clearPending()   // a login attempt can only be completed once
 
         if (error != null) {
-            return@withContext SpotifyLoginResult(false, "Spotify login was not completed ($error).")
+            val msg = "Spotify login was not completed ($error)."
+            saveLoginError(msg)
+            return@withContext SpotifyLoginResult(false, msg)
         }
         if (code.isNullOrEmpty() || verifier == null || expectedState == null || state != expectedState) {
-            return@withContext SpotifyLoginResult(
-                false,
-                "That Spotify login link wasn't expected, so I ignored it. Ask me to play something to start again."
-            )
+            val msg = "That Spotify login link wasn't expected, so I ignored it. Tap Connect Spotify to try again."
+            saveLoginError(msg)
+            return@withContext SpotifyLoginResult(false, msg)
         }
 
         val response = try {
@@ -89,20 +106,24 @@ class SpotifyAuth(context: Context) {
                 )
             )
         } catch (e: IOException) {
-            return@withContext SpotifyLoginResult(false, "I couldn't reach Spotify to finish the login: ${e.message}")
+            val msg = "I couldn't reach Spotify to finish the login: ${e.message}"
+            saveLoginError(msg)
+            return@withContext SpotifyLoginResult(false, msg)
         }
 
         if (!response.isSuccess) {
             Log.w(TAG, "Token exchange failed: HTTP ${response.code} ${errorSummary(response.body)}")
-            return@withContext SpotifyLoginResult(
-                false,
-                "Spotify refused the login (HTTP ${response.code}). Check the Client ID and the redirect URI in the Spotify dashboard."
-            )
+            val msg = "Spotify refused the login (HTTP ${response.code}). Check the Client ID and the redirect URI in the Spotify dashboard."
+            saveLoginError(msg)
+            return@withContext SpotifyLoginResult(false, msg)
         }
         if (!saveTokens(response.body)) {
-            return@withContext SpotifyLoginResult(false, "Spotify's reply didn't contain a token.")
+            val msg = "Spotify's reply didn't contain a token."
+            saveLoginError(msg)
+            return@withContext SpotifyLoginResult(false, msg)
         }
 
+        prefs.edit().remove(KEY_LAST_LOGIN_ERROR).apply()
         val profile = fetchProfile()
         val message = when {
             profile == null -> "Spotify connected."
@@ -132,8 +153,15 @@ class SpotifyAuth(context: Context) {
                     return@withContext null
                 }
                 val json = JSONObject(response.body)
-                val name = json.optString("display_name").ifEmpty { json.optString("id", "your account") }
-                SpotifyProfile(name, json.optString("product") == "premium")
+                val displayName = if (json.isNull("display_name")) "" else json.optString("display_name").trim()
+                val userId = if (json.isNull("id")) "" else json.optString("id").trim()
+                val name = displayName.ifEmpty { userId }.ifEmpty { "Spotify User" }
+                val profile = SpotifyProfile(name, json.optString("product") == "premium")
+                prefs.edit()
+                    .putString(KEY_PROFILE_NAME, profile.name)
+                    .putBoolean(KEY_PROFILE_PREMIUM, profile.isPremium)
+                    .apply()
+                profile
             } catch (e: Exception) {
                 Log.w(TAG, "Profile request failed: ${e.message}")
                 null
@@ -210,6 +238,10 @@ class SpotifyAuth(context: Context) {
         prefs.edit().remove(KEY_PENDING_VERIFIER).remove(KEY_PENDING_STATE).apply()
     }
 
+    private fun saveLoginError(message: String) {
+        prefs.edit().putString(KEY_LAST_LOGIN_ERROR, message).apply()
+    }
+
     private fun errorSummary(body: String): String = try {
         val json = JSONObject(body)
         "${json.optString("error")}: ${json.optString("error_description")}"
@@ -228,5 +260,8 @@ class SpotifyAuth(context: Context) {
         const val KEY_EXPIRES_AT = "expires_at_ms"
         const val KEY_PENDING_VERIFIER = "pending_verifier"
         const val KEY_PENDING_STATE = "pending_state"
+        const val KEY_PROFILE_NAME = "profile_name"
+        const val KEY_PROFILE_PREMIUM = "profile_premium"
+        const val KEY_LAST_LOGIN_ERROR = "last_login_error"
     }
 }

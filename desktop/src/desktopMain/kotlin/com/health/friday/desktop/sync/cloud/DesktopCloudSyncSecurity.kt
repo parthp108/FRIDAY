@@ -37,6 +37,8 @@ class PortableCloudMasterKey internal constructor(
     }
 }
 
+internal class DesktopForeignSyncKeyException(message: String) : IllegalStateException(message)
+
 class DesktopCloudSyncSecurity {
 
     fun createNewMasterKey(
@@ -149,8 +151,10 @@ class DesktopCloudSyncSecurity {
         require(payload.magicHeader == E2EE_MAGIC_HEADER_V2) {
             "Desktop crypto currently accepts V2 batches only"
         }
-        require(payload.keyId == masterKey.keyId) {
-            "This batch belongs to a different FRIDAY master key"
+        if (payload.keyId != masterKey.keyId) {
+            throw DesktopForeignSyncKeyException(
+                "This batch belongs to a different FRIDAY master key (remote=${payload.keyId}, local=${masterKey.keyId})"
+            )
         }
 
         val iv = decode(payload.ivBase64)

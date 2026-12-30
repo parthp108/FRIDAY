@@ -43,4 +43,18 @@ class JournalRepositoryTest {
         assertTrue(json.contains("-0.25"))
         assertTrue(json.contains("0.75"))
     }
+
+    @Test
+    fun testUpdateEntryText_updatesTextAndRecomputesEmbedding() = runBlocking {
+        fakeEmbedder.embeddingToReturn = floatArrayOf(0.1f, 0.2f)
+        val saved = repository.saveEntry("Initial thought")!!
+
+        fakeEmbedder.embeddingToReturn = floatArrayOf(0.25f, -0.5f)
+        val updated = repository.updateEntryText(saved, "Updated reflection")
+
+        assertNotNull(updated)
+        assertEquals("Updated reflection", updated?.text)
+        assertEquals("Updated reflection", fakeDao.entries.single().text)
+        assertTrue(updated?.embeddingJson?.contains("0.25") == true)
+    }
 }

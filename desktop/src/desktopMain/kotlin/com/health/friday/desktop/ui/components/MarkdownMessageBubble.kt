@@ -1,5 +1,6 @@
 package com.health.friday.desktop.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -12,19 +13,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.shared.models.ChatMessageDto
 import com.health.friday.shared.models.ChatRole
 
 @Composable
 fun MarkdownMessageBubble(message: ChatMessageDto) {
     val isUser = message.sender == ChatRole.USER
-    val bubbleColor = if (isUser) Color(0x3300E5FF) else Color(0xFF1E293B)
+    val bubbleColor = if (isUser) FridayBluePalette.RoyalBlue.copy(alpha = 0.28f) else FridayBluePalette.BgElevated2
     val alignment = if (isUser) Arrangement.End else Arrangement.Start
     val clipboardManager = LocalClipboardManager.current
 
@@ -34,19 +35,25 @@ fun MarkdownMessageBubble(message: ChatMessageDto) {
     ) {
         Surface(
             color = bubbleColor,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(
+                topStart = 22.dp,
+                topEnd = 22.dp,
+                bottomStart = if (isUser) 22.dp else 8.dp,
+                bottomEnd = if (isUser) 8.dp else 22.dp
+            ),
+            border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
             modifier = Modifier.widthIn(max = 640.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isUser) "You" else "F.R.I.D.A.Y. (Local AI)",
-                        color = if (isUser) Color(0xFFE0F2FE) else Color(0xFF38BDF8),
-                        fontWeight = FontWeight.Bold,
+                        text = if (isUser) "You" else "FRIDAY",
+                        color = if (isUser) FridayBluePalette.CloudWhiteBlue else FridayBluePalette.IceBlue,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
                     )
                     IconButton(
@@ -56,7 +63,7 @@ fun MarkdownMessageBubble(message: ChatMessageDto) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Copy text",
-                            tint = if (isUser) Color(0xFFBAE6FD) else Color(0xFF94A3B8),
+                            tint = if (isUser) FridayBluePalette.FrostBlue else FridayBluePalette.MutedBlue,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -71,13 +78,11 @@ fun MarkdownMessageBubble(message: ChatMessageDto) {
                             if (content.isBlank()) return@forEachIndexed
 
                             if (index % 2 == 0) {
-                                // Inject Animated Streaming Text for normal prose
                                 AnimatedStreamingText(
                                     fullText = content.trim(),
                                     isStreaming = message.isStreaming && (index == chunks.lastIndex)
                                 )
                             } else {
-                                // Inject Skia scanning code block
                                 val lines = content.lines()
                                 val language = lines.firstOrNull()?.trim() ?: ""
                                 val codeBody = if (lines.size > 1) lines.drop(1).joinToString("\n") else content

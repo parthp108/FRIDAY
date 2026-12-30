@@ -32,6 +32,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -57,7 +63,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -72,7 +77,16 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.health.friday.FridayApplication
 import com.health.friday.ui.components.FridayOrb
 import com.health.friday.ui.components.OrbState
+import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.theme.FridayBorder
+import com.health.friday.ui.theme.FridayBorderBright
+import com.health.friday.ui.theme.FridayCard
+import com.health.friday.ui.theme.FridayCardLight
 import com.health.friday.ui.theme.FridayCyan
+import com.health.friday.ui.theme.FridayMuted
+import com.health.friday.ui.theme.FridayPlaceholder
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRoyalBlue
 import com.health.friday.ui.theme.FridayText
 import com.health.friday.ui.theme.FRIDAYTheme
 import kotlinx.coroutines.delay
@@ -349,7 +363,7 @@ private fun LiveFridayOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x80000000))
+            .background(FridayBackground.copy(alpha = 0.65f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -365,8 +379,8 @@ private fun LiveFridayOverlay(
                 ) {} // Prevent click-through to dismiss scrim
                 .navigationBarsPadding(),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = Color(0xFF0F141C),
-            border = BorderStroke(1.dp, FridayCyan.copy(alpha = 0.4f)),
+            color = FridayCard,
+            border = BorderStroke(1.dp, FridayBorderBright),
             shadowElevation = 16.dp
         ) {
             Column(
@@ -376,7 +390,7 @@ private fun LiveFridayOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Top Bar with Gemini-Style Screen Info
+                // Top Bar with Screen Info
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -392,31 +406,32 @@ private fun LiveFridayOverlay(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "F.R.I.D.A.Y. LIVE",
-                                color = FridayCyan,
+                                text = "FRIDAY Live",
+                                color = FridayText,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = FridayCyan.copy(alpha = 0.15f)
+                                shape = RoundedCornerShape(50),
+                                color = FridayCyan.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, FridayBorder)
                             ) {
                                 Text(
-                                    text = "📱 ${appName ?: "Screen"} ${if (nodeCount > 0) "($nodeCount items)" else ""}",
+                                    text = "${appName ?: "Screen"}${if (nodeCount > 0) " • $nodeCount items" else ""}",
                                     color = FridayCyan,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                             if (!webUrl.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "🌐 ${webUrl.take(20)}...",
-                                    color = FridayText,
+                                    text = webUrl.take(24),
+                                    color = FridayMuted,
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
@@ -424,7 +439,11 @@ private fun LiveFridayOverlay(
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Text("✕", color = FridayText, fontSize = 18.sp)
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = FridayText
+                        )
                     }
                 }
 
@@ -432,7 +451,7 @@ private fun LiveFridayOverlay(
                 FridayOrb(
                     state = orbState,
                     audioLevel = rmsDb,
-                    modifier = Modifier.size(72.dp)
+                    modifier = Modifier.size(76.dp)
                 )
 
                 // Transcript & Response Area
@@ -440,8 +459,8 @@ private fun LiveFridayOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 60.dp, max = 180.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF161C26))
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(FridayCardLight)
                         .padding(14.dp)
                         .verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.CenterStart
@@ -478,9 +497,13 @@ private fun LiveFridayOverlay(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(if (isListening) Color(0xFFFF5C6C) else Color(0xFF1E2634))
+                            .background(if (isListening) FridayRoyalBlue else FridayCardLight)
                     ) {
-                        Text("🎤", fontSize = 20.sp)
+                        Icon(
+                            imageVector = if (isListening) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                            contentDescription = "Microphone",
+                            tint = if (isListening) FridayPureWhite else FridayCyan
+                        )
                     }
 
                     // Text Input Field
@@ -488,14 +511,14 @@ private fun LiveFridayOverlay(
                         value = userPromptInput,
                         onValueChange = { userPromptInput = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Ask FRIDAY...", color = Color(0xFF697483)) },
+                        placeholder = { Text("Ask FRIDAY...", color = FridayPlaceholder) },
                         maxLines = 3,
                         shape = RoundedCornerShape(24.dp),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF1E2634),
-                            unfocusedContainerColor = Color(0xFF1E2634),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedContainerColor = FridayCardLight,
+                            unfocusedContainerColor = FridayCardLight,
+                            focusedTextColor = FridayText,
+                            unfocusedTextColor = FridayText,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                             cursorColor = FridayCyan
@@ -515,9 +538,13 @@ private fun LiveFridayOverlay(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(if (userPromptInput.isNotBlank()) FridayCyan else Color(0xFF1E2634))
+                            .background(if (userPromptInput.isNotBlank()) FridayRoyalBlue else FridayCardLight)
                     ) {
-                        Text("↑", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Send",
+                            tint = if (userPromptInput.isNotBlank()) FridayPureWhite else FridayMuted
+                        )
                     }
                 }
             }

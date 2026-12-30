@@ -1,5 +1,6 @@
 package com.health.friday.desktop.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -10,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.health.friday.desktop.theme.FridayBluePalette
 
 @Composable
 fun FridayActionCard(
@@ -18,11 +20,12 @@ fun FridayActionCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
-            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface
+            containerColor = FridayBluePalette.BgElevated2
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         content()
     }
@@ -38,12 +41,10 @@ fun FridayButton(
     Button(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (isDestructive) 
-                androidx.compose.material3.MaterialTheme.colorScheme.error 
-            else 
-                androidx.compose.material3.MaterialTheme.colorScheme.primary
+            containerColor = if (isDestructive) FridayBluePalette.BgElevated3 else FridayBluePalette.RoyalBlue,
+            contentColor = FridayBluePalette.PureWhite
         )
     ) {
         Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

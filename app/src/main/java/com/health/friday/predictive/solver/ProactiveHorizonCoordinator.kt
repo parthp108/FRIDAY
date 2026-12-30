@@ -1,9 +1,5 @@
 package com.health.friday.predictive.solver
 
-import android.R
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
@@ -11,8 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import com.health.friday.proactive.NudgePolicy
+import com.health.friday.ui.liveupdate.FridayLiveUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,7 +50,6 @@ class ProactiveHorizonCoordinator(
     }
 
     fun startObserving() {
-        createNotificationChannel()
         runCatching {
             context.contentResolver.registerContentObserver(
                 CalendarContract.Events.CONTENT_URI,
@@ -123,38 +118,16 @@ class ProactiveHorizonCoordinator(
             putExtra(EXTRA_NEW_START_MS, clash.recommendedNewStartEpochMs)
         }
 
-        val pendingReschedule = PendingIntent.getBroadcast(
-            context,
-            clash.conflictingNextEvent.eventId.toInt(),
-            rescheduleIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val appContext = context.applicationContext
+        FridayLiveUpdateManager.postScheduleTransitLiveUpdate(
+            context = appContext,
+            title = "Horizon Conflict ($probPct%)",
+            message = message,
+            eventStartEpochMs = clash.conflictingNextEvent.startEpochMs,
+            estimatedTravelMinutes = clash.estimatedTravelMinutes.toInt(),
+            pushLabel = "Push to $newTimeFormatted",
+            rescheduleIntent = rescheduleIntent,
+            speakText = message
         )
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_menu_agenda)
-            .setContentTitle("FRIDAY // Horizon Conflict ($probPct%)")
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(
-                R.drawable.ic_menu_recent_history,
-                "Push to $newTimeFormatted",
-                pendingReschedule
-            )
-            .setAutoCancel(true)
-            .build()
-
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(8801, notification)
-    }
-
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "FRIDAY Predictive Horizon",
-            NotificationManager.IMPORTANCE_HIGH
-        )
-        context.getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(channel)
     }
 }

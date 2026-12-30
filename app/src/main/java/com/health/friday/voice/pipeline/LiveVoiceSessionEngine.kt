@@ -7,7 +7,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
 import com.health.friday.voice.FridaySpeechRecognizer
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +25,7 @@ class VadPreRollSegmenter(
     private val minSpeechMs: Long = 250L
 ) {
     private val sampleRate = 16000
-    private val ringBufferCapacity = (sampleRate * (preSpeechPadMs / 1000.0)).toInt() // 4800 shorts
+    private val ringBufferCapacity = (sampleRate * (preSpeechPadMs / 1000.0)).toInt()
     private val ringBuffer = ArrayDeque<Short>(ringBufferCapacity)
 
     private var isSendingSpeech = false
@@ -41,7 +40,6 @@ class VadPreRollSegmenter(
     ) {
         val now = System.currentTimeMillis()
 
-        // 1. Maintain Pre-Roll Ring Buffer (never drops consonants)
         for (sample in pcmFrame) {
             if (ringBuffer.size >= ringBufferCapacity) {
                 ringBuffer.removeFirst()
@@ -49,17 +47,15 @@ class VadPreRollSegmenter(
             ringBuffer.addLast(sample)
         }
 
-        // 2. VAD State Machine with 800ms Redemption Window
         if (speechProb > 0.45f) {
             if (!isSendingSpeech) {
                 isSendingSpeech = true
                 speechStartTimeMs = now
-                Log.d("VadSegmenter", "Speech onset detected! Including 300ms pre-roll pad.")
+                Log.d("VadSegmenter", "Speech onset detected in single AudioRecord stream! Including 300ms pre-roll pad.")
                 onSpeechOnset()
             }
             lastSpeechTimeMs = now
         } else if (speechProb < 0.35f && isSendingSpeech) {
-            // Redemption window: wait 800ms of quiet before committing segment
             val quietDuration = now - lastSpeechTimeMs
             if (quietDuration > redemptionMs) {
                 val totalSpeechDuration = lastSpeechTimeMs - speechStartTimeMs
@@ -76,7 +72,8 @@ class VadPreRollSegmenter(
 class LiveVoiceSessionEngine(
     private val context: Context,
     private val vadEngine: SileroVadEngine,
-    private val speechRecognizer: FridaySpeechRecognizer
+    private val speechRecognizer: FridaySpeechRecognizer? = null,
+    private val streamingAsrEngine: StreamingAsrEngine = StreamingAsrEngine(context, speechRecognizer)
 ) {
     companion object {
         private const val TAG = "LiveVoiceSessionEngine"
@@ -95,7 +92,8 @@ class LiveVoiceSessionEngine(
 
     @SuppressLint("MissingPermission")
     fun startLiveSession(
-        sessionDurationMs: Long = 180000L, // 3 Minutes Live Session
+        sessionDurationMs: Long = 45000L,
+        onPartialText: ((String) -> Unit)? = null,
         onUserSpeechCaptured: suspend (String) -> Unit
     ) {
         if (isLiveActive.getAndSet(true)) return
@@ -125,8 +123,11 @@ class LiveVoiceSessionEngine(
         }
 
         scope.launch {
-            val audioBuffer = ShortArray(512) // ~32ms frame
+            val audioBuffer = ShortArray(512)
             val startTime = System.currentTimeMillis()
+            var isSpeechActive = false
+
+            streamingAsrEngine.reset()
             val segmenter = VadPreRollSegmenter()
 
             while (isLiveActive.get() && (System.currentTimeMillis() - startTime) < sessionDurationMs) {
@@ -134,28 +135,39 @@ class LiveVoiceSessionEngine(
 
                 when {
                     readResult > 0 -> {
-                        // Calculate live RMS level
                         val rms = calculateRms(audioBuffer, readResult)
                         _rmsDb.value = (rms.toFloat() / 300.0f).coerceIn(0f, 1f)
 
-                        // Evaluate VAD
                         val speechProbability = vadEngine.evaluate(audioBuffer)
 
                         segmenter.processFrame(
                             pcmFrame = audioBuffer,
                             speechProb = speechProbability,
                             onSpeechOnset = {
-                                scope.launch {
-                                    val capturedSpeech = captureSpeechSegment()
-                                    if (capturedSpeech.isNotBlank()) {
-                                        onUserSpeechCaptured(capturedSpeech)
-                                    }
-                                }
+                                isSpeechActive = true
+                                streamingAsrEngine.reset()
+                                Log.d(TAG, "Speech onset detected in single AudioRecord stream!")
                             },
                             onSpeechSegmentCommitted = {
-                                Log.d(TAG, "VAD Segment committed")
+                                if (isSpeechActive) {
+                                    isSpeechActive = false
+                                    val finalText = streamingAsrEngine.finalizeStream()
+                                    if (finalText.isNotBlank()) {
+                                        scope.launch {
+                                            onUserSpeechCaptured(finalText)
+                                        }
+                                    }
+                                }
                             }
                         )
+
+                        if (isSpeechActive) {
+                            streamingAsrEngine.feedAudio(audioBuffer, readResult)
+                            val partial = streamingAsrEngine.getPartialText()
+                            if (partial.isNotBlank()) {
+                                onPartialText?.invoke(partial)
+                            }
+                        }
                     }
                     readResult == AudioRecord.ERROR_INVALID_OPERATION -> {
                         Log.e(TAG, "AudioRecord ERROR_INVALID_OPERATION - attempting restart")
@@ -174,16 +186,6 @@ class LiveVoiceSessionEngine(
 
             stopLiveSession()
         }
-    }
-
-    private suspend fun captureSpeechSegment(): String {
-        val resultDef = CompletableDeferred<String>()
-        speechRecognizer.startListening(
-            isLongForm = true,
-            onResult = { text -> resultDef.complete(text) },
-            onError = { _ -> resultDef.complete("") }
-        )
-        return resultDef.await()
     }
 
     fun stopLiveSession() {

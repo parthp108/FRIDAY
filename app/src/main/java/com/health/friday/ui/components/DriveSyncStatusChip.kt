@@ -2,6 +2,7 @@ package com.health.friday.ui.components
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -20,6 +20,11 @@ import androidx.compose.ui.unit.sp
 import com.health.friday.sync.cloud.DriveSyncState
 import com.health.friday.sync.cloud.DriveSyncStatus
 import com.health.friday.sync.drive.DriveConnectionActivity
+import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayCyan
+import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayRed
+import com.health.friday.ui.theme.FridaySurfaceHighlight
 
 private fun relativeTime(ms: Long): String {
     if (ms <= 0L) return "Never"
@@ -35,25 +40,26 @@ private fun relativeTime(ms: Long): String {
 fun DriveSyncStatusChip(status: DriveSyncStatus) {
     val context = LocalContext.current
     val (icon, label, tint) = when (status.state) {
-        DriveSyncState.SUCCESS -> Triple("✓", relativeTime(status.lastSyncTimeMs), Color(0xFF4ADE80))
-        DriveSyncState.SYNCING -> Triple("↑", "Syncing...", Color(0xFF38BDF8))
-        DriveSyncState.AUTH_REQUIRED -> Triple("!", "Reconnect Drive", Color(0xFFFBBF24))
-        DriveSyncState.FAILED -> Triple("✗", "Sync failed", Color(0xFFF87171))
-        DriveSyncState.IDLE -> if (status.lastSyncTimeMs > 0) Triple("✓", relativeTime(status.lastSyncTimeMs), Color(0xFF4ADE80)) else return
+        DriveSyncState.SUCCESS -> Triple("✓", relativeTime(status.lastSyncTimeMs), FridayGreen)
+        DriveSyncState.SYNCING -> Triple("↑", "Syncing...", FridayBlue)
+        DriveSyncState.AUTH_REQUIRED -> Triple("!", "Reconnect Drive", FridayCyan)
+        DriveSyncState.FAILED -> Triple("✗", "Sync failed", FridayRed)
+        DriveSyncState.IDLE -> if (status.lastSyncTimeMs > 0) Triple("✓", relativeTime(status.lastSyncTimeMs), FridayGreen) else return
     }
 
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint.copy(alpha = 0.12f))
+            .clip(RoundedCornerShape(50))
+            .background(FridaySurfaceHighlight.copy(alpha = 0.8f))
+            .border(1.dp, tint.copy(alpha = 0.25f), RoundedCornerShape(50))
             .clickable {
                 context.startActivity(Intent(context, DriveConnectionActivity::class.java))
             }
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Text(icon, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -2,14 +2,17 @@ package com.health.friday.desktop.features.hud
 
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
+import com.health.friday.desktop.features.windows.WindowManager
 import com.health.friday.desktop.repository.DesktopRepository
+import com.health.friday.desktop.sync.cloud.DesktopDriveConnectOutcome
 import com.health.friday.desktop.sync.cloud.DesktopDriveSyncResult
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class HudScreenModel(
-    private val repository: DesktopRepository
+    private val repository: DesktopRepository,
+    private val windowManager: WindowManager? = null
 ) : StateScreenModel<HudState>(HudState()) {
 
     init {
@@ -72,20 +75,14 @@ class HudScreenModel(
         }
 
         screenModelScope.launch(Dispatchers.IO) {
+            repository.cloudWaterEntries.collect { water ->
+                updateState { it.copy(waterEntries = water) }
+            }
+        }
+
+        screenModelScope.launch(Dispatchers.IO) {
             repository.dailySignals.collect { s ->
                 updateState { it.copy(dailySignals = s) }
-            }
-        }
-
-        screenModelScope.launch(Dispatchers.IO) {
-            repository.isPhoneConnected.collect { connected ->
-                updateState { it.copy(isPhoneConnected = connected) }
-            }
-        }
-
-        screenModelScope.launch(Dispatchers.IO) {
-            repository.phoneName.collect { name ->
-                updateState { it.copy(phoneName = name) }
             }
         }
 
@@ -103,7 +100,7 @@ class HudScreenModel(
 
         screenModelScope.launch(Dispatchers.IO) {
             repository.localModelName.collect { model ->
-                updateState { it.copy(activeModel = "Local Ollama ($model)") }
+                updateState { it.copy(localModelName = model, activeModel = "Local Ollama ($model)") }
             }
         }
 
@@ -114,22 +111,63 @@ class HudScreenModel(
         }
 
         screenModelScope.launch(Dispatchers.IO) {
+            repository.dueReminderAlert.collect { alert ->
+                updateState { it.copy(dueReminderAlert = alert) }
+            }
+        }
+
+        screenModelScope.launch(Dispatchers.IO) {
             repository.desktopSyncStatus.collect { status ->
-                updateState { it.copy(desktopSyncStatus = status, isDriveConnected = repository.isDriveConnected) }
+                val outboxCount = repository.pendingOutboxCount()
+                updateState {
+                    it.copy(
+                        desktopSyncStatus = status,
+                        pendingOutboxCount = outboxCount,
+                        isDriveConnected = repository.isDriveConnected,
+                        hasDriveAuthorization = repository.hasDriveAuthorization,
+                        hasSavedDriveClientConfig = repository.hasSavedDriveClientConfig
+                    )
+                }
+            }
+        }
+
+        windowManager?.let { wm ->
+            screenModelScope.launch(Dispatchers.IO) {
+                wm.isHudOverlayMode.collect { hud ->
+                    updateState { it.copy(isHudOverlayMode = hud) }
+                }
+            }
+            screenModelScope.launch(Dispatchers.IO) {
+                wm.isOverlayVisible.collect { orb ->
+                    updateState { it.copy(isOverlayVisible = orb) }
+                }
             }
         }
     }
 
-    fun connectGoogleDrive(credentialsFile: File): String = repository.connectGoogleDrive(credentialsFile)
-    fun backUpGoogleDriveRecoveryKey(passphrase: CharArray): String = repository.backUpGoogleDriveRecoveryKey(passphrase)
-    fun restoreGoogleDriveRecoveryKey(passphrase: CharArray): String = repository.restoreGoogleDriveRecoveryKey(passphrase)
+    suspend fun connectGoogleDrive(credentialsFile: File? = null): DesktopDriveConnectOutcome =
+        repository.connectGoogleDrive(credentialsFile)
+
+    suspend fun checkDriveBackupExists(): Boolean =
+        repository.checkDriveBackupExists()
+
+    suspend fun createDriveKeyAndSync(passphrase: CharArray): DesktopDriveSyncResult =
+        repository.createDriveKeyAndSync(passphrase)
+
+    suspend fun restoreDriveKeyAndSync(passphrase: CharArray): DesktopDriveSyncResult =
+        repository.restoreDriveKeyAndSync(passphrase)
+
+    fun disconnectGoogleDrive(): String = repository.disconnectGoogleDrive()
+    suspend fun resetLocalDriveKey(): String = repository.resetLocalDriveKey()
     suspend fun syncGoogleDrive(): DesktopDriveSyncResult = repository.syncGoogleDrive()
 
     fun processIntent(intent: HudIntent) {
         when (intent) {
             is HudIntent.ChangeTab -> updateState { it.copy(selectedTab = intent.tab) }
             is HudIntent.DismissNotice -> repository.clearNotice()
-            is HudIntent.ToggleHudMode -> { /* Handled in UI overlay */ }
+            is HudIntent.DismissDueReminder -> repository.dismissDueReminderAlert()
+            is HudIntent.ToggleHudMode -> windowManager?.toggleHudMode()
+            is HudIntent.ToggleFloatingOrb -> windowManager?.toggleOverlay()
 
             is HudIntent.SendMessage -> repository.sendMessage(intent.message)
             is HudIntent.NewChat -> repository.createNewSession()
@@ -138,12 +176,22 @@ class HudScreenModel(
             is HudIntent.ClearHistory -> repository.clearAllChatSessions()
 
             is HudIntent.AddTask -> repository.addTask(intent.taskTitle)
+            is HudIntent.AddGoal -> repository.addGoal(intent.goalTitle)
             is HudIntent.ToggleTask -> repository.toggleTask(intent.task)
+            is HudIntent.DeleteTask -> repository.deleteTask(intent.taskId)
             is HudIntent.ToggleGoal -> repository.toggleGoal(intent.goal)
             is HudIntent.AddJournalEntry -> repository.addJournalEntry(intent.text)
-            is HudIntent.AddReminder -> repository.addReminder()
+            is HudIntent.AddJournalEntryWithFeedback -> repository.addJournalEntryWithFeedback(intent.text)
+            is HudIntent.RequestJournalFeedback -> repository.requestJournalFeedback(intent.entryId, intent.content, intent.createdAt)
+            is HudIntent.EditJournalEntry -> repository.updateJournalEntry(intent.entryId, intent.newText, intent.feedback, intent.createdAt)
+            is HudIntent.DeleteJournalEntry -> repository.deleteJournalEntry(intent.entryId)
+            is HudIntent.AddReminder -> repository.addReminder(intent.title, intent.timeMs, intent.repeatDaily)
+            is HudIntent.ToggleReminder -> repository.toggleReminder(intent.reminder)
+            is HudIntent.DeleteReminder -> repository.deleteReminder(intent.reminderId)
             is HudIntent.LogMeal -> repository.logMeal(intent.name, intent.cals, intent.p, intent.c, intent.f)
+            is HudIntent.DeleteMeal -> repository.deleteMeal(intent.mealId)
             is HudIntent.AddWater -> repository.addWater(intent.amountMl)
+            is HudIntent.DeleteWaterEntry -> repository.deleteWaterEntry(intent.entryId)
             is HudIntent.UpdateSettings -> repository.updateSettings(intent.apiKey, intent.persona, intent.localModel)
         }
     }

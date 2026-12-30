@@ -19,11 +19,6 @@ kotlin {
                 implementation(compose.ui)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.serialization.json)
-                implementation(libs.ktor.client.cio)
-                implementation(libs.ktor.client.websockets)
-                implementation(libs.ktor.server.core)
-                implementation(libs.ktor.server.cio)
-                implementation(libs.ktor.server.websockets)
                 implementation("org.slf4j:slf4j-simple:2.0.12")
                 implementation("cafe.adriel.voyager:voyager-navigator:1.0.0")
                 implementation("cafe.adriel.voyager:voyager-screenmodel:1.0.0")
@@ -46,7 +41,7 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "com.health.friday.desktop.MainKt"
-        javaHome = File("C:/Users/parth/.jdks/jbr-25.0.4.1").takeIf { it.exists() }?.absolutePath ?: System.getenv("JAVA_HOME")
+        javaHome = System.getenv("JAVA_HOME") ?: System.getProperty("java.home")
         jvmArgs += listOf(
             "--enable-native-access=ALL-UNNAMED",
             "-Xmx2G",

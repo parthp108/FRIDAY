@@ -19,13 +19,19 @@ data class CachedReplyHandle(
     val remoteInputs: Array<RemoteInput>
 )
 
-class FridayNotificationListener : NotificationListenerService() {
+open class FridayNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val TAG = "FRIDAY_NOTIF_BRIDGE"
 
         // Maps normalized sender name (e.g. "mom", "rahul") -> CachedReplyHandle
         private val replyHandleCache = ConcurrentHashMap<String, CachedReplyHandle>()
+        @Volatile
+        private var activeListenerInstance: FridayNotificationListener? = null
+
+        fun getActiveNotificationsSnapshot(): Array<StatusBarNotification>? {
+            return runCatching { activeListenerInstance?.activeNotifications }.getOrNull()
+        }
 
         /**
          * Attempts to reply to a contact completely headlessly in the background (<10ms)
@@ -38,8 +44,8 @@ class FridayNotificationListener : NotificationListenerService() {
             preferredPackage: String? = null
         ): Boolean {
             val normalizedTarget = recipientName.trim().lowercase()
+            if (normalizedTarget.isBlank() || messageText.isBlank()) return false
 
-            // Find best matching cached conversation handle
             val handle = replyHandleCache.entries
                 .filter { (_, v) ->
                     preferredPackage == null || v.packageName.equals(preferredPackage, ignoreCase = true)
@@ -60,7 +66,6 @@ class FridayNotificationListener : NotificationListenerService() {
                 Log.i(TAG, "Headless reply dispatched to '${handle.senderTitle}' via ${handle.packageName}")
                 true
             } catch (e: PendingIntent.CanceledException) {
-                // Notification PendingIntent expired or was dismissed; evict from cache
                 replyHandleCache.remove(normalizedTarget)
                 Log.w(TAG, "Cached PendingIntent expired for $recipientName, falling back to Tier 3.")
                 false
@@ -75,33 +80,81 @@ class FridayNotificationListener : NotificationListenerService() {
         }
     }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        activeListenerInstance = this
+        NotificationIntelligenceStore.setListenerConnected(true)
+        runCatching {
+            activeNotifications?.forEach { processPostedNotification(it) }
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        if (activeListenerInstance === this) {
+            activeListenerInstance = null
+        }
+        NotificationIntelligenceStore.setListenerConnected(false)
+        super.onListenerDisconnected()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
+        processPostedNotification(sbn)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn ?: return
+        val key = sbn.key ?: return
+        NotificationIntelligenceStore.removeByKey(key)
+    }
+
+    private fun processPostedNotification(sbn: StatusBarNotification) {
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
+        if (sbn.packageName == packageName) return
 
         val title = (extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
-            ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim() ?: return
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim().orEmpty()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val plainText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val text = if (bigText.length > plainText.length) bigText else plainText
 
-        // Inspect notification actions for RemoteInput (Direct Reply capability)
-        val actions = notification.actions ?: return
-        for (action in actions) {
-            val remoteInputs = action.remoteInputs
-            val actionIntent = action.actionIntent
-            if (!remoteInputs.isNullOrEmpty() && actionIntent != null) {
-                val key = title.lowercase()
-                replyHandleCache[key] = CachedReplyHandle(
-                    packageName = sbn.packageName,
-                    senderTitle = title,
-                    lastMessageText = text,
-                    timestamp = sbn.postTime,
-                    actionIntent = actionIntent,
-                    remoteInputs = remoteInputs
-                )
-                Log.d(TAG, "Cached headless RemoteInput handle for '$title' (${sbn.packageName})")
-                break
+        val actions = notification.actions
+        var hasReplyAction = false
+        if (actions != null) {
+            for (action in actions) {
+                val remoteInputs = action.remoteInputs
+                val actionIntent = action.actionIntent
+                if (!remoteInputs.isNullOrEmpty() && actionIntent != null) {
+                    hasReplyAction = true
+                    if (title.isNotBlank()) {
+                        val key = title.lowercase()
+                        replyHandleCache[key] = CachedReplyHandle(
+                            packageName = sbn.packageName,
+                            senderTitle = title,
+                            lastMessageText = text,
+                            timestamp = sbn.postTime,
+                            actionIntent = actionIntent,
+                            remoteInputs = remoteInputs
+                        )
+                    }
+                    break
+                }
             }
+        }
+
+        val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        val captured = NotificationIntelligenceStore.record(
+            key = sbn.key ?: "${sbn.packageName}:${sbn.id}",
+            packageName = sbn.packageName,
+            title = title,
+            text = text,
+            timestamp = sbn.postTime,
+            isOngoing = isOngoing,
+            hasReplyAction = hasReplyAction
+        )
+        if (captured != null) {
+            NotificationBriefingHelper.maybePublishBriefing(applicationContext, captured)
         }
     }
 }

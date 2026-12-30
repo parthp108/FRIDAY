@@ -107,6 +107,26 @@ class AlarmScheduler(
             alarmManager?.cancel(pendingIntent)
             pendingIntent.cancel()
         } catch (_: Exception) {}
+
+        cancelSnooze(alarmId)
+    }
+
+    fun cancelSnooze(alarmId: Long) {
+        val intent = Intent(context, AlarmReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            alarmId.toInt() + SNOOZE_REQUEST_CODE_OFFSET,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            alarmManager?.cancel(pendingIntent)
+            pendingIntent.cancel()
+        } catch (_: Exception) {}
+    }
+
+    fun cancelSleepGuardAlarm() {
+        cancelAlarm(SLEEP_GUARD_ALARM_ID, "Smart Wake Guard")
     }
 
     companion object {
@@ -114,5 +134,6 @@ class AlarmScheduler(
         const val EXTRA_TITLE = "extra_alarm_title"
         const val EXTRA_REPEAT_DAILY = "extra_repeat_daily"
         const val SLEEP_GUARD_ALARM_ID = 730730L
+        const val SNOOZE_REQUEST_CODE_OFFSET = 1_000_000
     }
 }

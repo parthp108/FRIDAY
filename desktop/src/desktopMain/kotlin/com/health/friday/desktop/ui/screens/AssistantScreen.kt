@@ -1,11 +1,13 @@
 package com.health.friday.desktop.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,7 +24,6 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.ui.components.MarkdownMessageBubble
 import com.health.friday.shared.models.ChatMessageDto
 import com.health.friday.shared.models.ChatSessionDto
@@ -90,7 +92,6 @@ fun DesktopAssistantScreen(
     val currentSession = sessions.firstOrNull { it.id == currentSessionId }
     val currentTitle = currentSession?.title ?: "Current Chat"
 
-    // Auto-scroll to latest message during streaming
     LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
@@ -98,40 +99,41 @@ fun DesktopAssistantScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // TOP CONTROL BAR WITH RECENT CHATS DROPDOWN & NEW CHAT BUTTON
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // NEW CHAT BUTTON
                 Button(
                     onClick = onNewChat,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FridayBluePalette.RoyalBlue,
+                        contentColor = FridayBluePalette.PureWhite
+                    ),
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "New Chat", modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("New Chat", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("New Chat", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
 
-                // RECENT CHATS DROPDOWN CONTROL
                 Box {
                     Surface(
-                        color = Color(0xFF1E293B),
-                        shape = RoundedCornerShape(10.dp),
+                        color = FridayBluePalette.BgElevated2,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
                         modifier = Modifier
                             .clickable { isDropdownOpen = !isDropdownOpen }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Forum, contentDescription = "Recent Chats", tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Forum, contentDescription = "Recent Chats", tint = FridayBluePalette.SkyBlue, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = currentTitle,
-                                color = Color.White,
+                                color = FridayBluePalette.PureWhite,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -139,34 +141,33 @@ fun DesktopAssistantScreen(
                                 modifier = Modifier.widthIn(max = 240.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = FridayBluePalette.MutedBlue, modifier = Modifier.size(18.dp))
                         }
                     }
 
-                    // RECENT CHATS DROPDOWN MENU
                     DropdownMenu(
                         expanded = isDropdownOpen,
                         onDismissRequest = { isDropdownOpen = false },
-                        modifier = Modifier.width(360.dp).background(Color(0xFF0F172A))
+                        modifier = Modifier.width(360.dp).background(FridayBluePalette.BgElevated1)
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
                                 text = "Recent Chats (${sessions.size})",
-                                color = Color(0xFF38BDF8),
-                                fontWeight = FontWeight.Bold,
+                                color = FridayBluePalette.IceBlue,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                             )
 
                             if (sessions.isEmpty()) {
-                                Text("No recent chats", color = Color(0xFF64748B), fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+                                Text("No recent chats", color = FridayBluePalette.MutedBlue, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     sessions.forEach { s ->
                                         val isCurrent = s.id == currentSessionId
                                         Surface(
-                                            color = if (isCurrent) Color(0xFF1E293B) else Color.Transparent,
-                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isCurrent) FridayBluePalette.BgElevated2 else Color.Transparent,
+                                            shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable {
@@ -175,7 +176,7 @@ fun DesktopAssistantScreen(
                                                 }
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -183,15 +184,15 @@ fun DesktopAssistantScreen(
                                                     Icon(
                                                         imageVector = Icons.Default.SmartToy,
                                                         contentDescription = null,
-                                                        tint = if (isCurrent) Color(0xFF4ADE80) else Color(0xFF94A3B8),
+                                                        tint = if (isCurrent) FridayBluePalette.SkyBlue else FridayBluePalette.MutedBlue,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Text(
                                                         text = s.title.ifBlank { "Untitled Chat" },
-                                                        color = if (isCurrent) Color.White else Color(0xFFCBD5E1),
+                                                        color = if (isCurrent) FridayBluePalette.PureWhite else FridayBluePalette.CloudWhiteBlue,
                                                         fontSize = 12.sp,
-                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f)
@@ -200,12 +201,12 @@ fun DesktopAssistantScreen(
 
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     if (isCurrent) {
-                                                        Surface(color = Color(0xFF166534), shape = RoundedCornerShape(4.dp)) {
-                                                            Text("Current", color = Color(0xFF86EFAC), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                                        Surface(color = FridayBluePalette.RoyalBlue, shape = RoundedCornerShape(50)) {
+                                                            Text("Current", color = FridayBluePalette.PureWhite, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                                                         }
                                                         Spacer(modifier = Modifier.width(6.dp))
                                                     } else {
-                                                        Text(formatRelativeTime(s.timestamp), color = Color(0xFF64748B), fontSize = 11.sp)
+                                                        Text(formatRelativeTime(s.timestamp), color = FridayBluePalette.MutedBlue, fontSize = 11.sp)
                                                         Spacer(modifier = Modifier.width(6.dp))
                                                     }
 
@@ -213,7 +214,7 @@ fun DesktopAssistantScreen(
                                                         onClick = { onDeleteSession(s.id) },
                                                         modifier = Modifier.size(20.dp)
                                                     ) {
-                                                        Icon(Icons.Default.Delete, contentDescription = "Delete session", tint = Color(0xFFF87171), modifier = Modifier.size(13.dp))
+                                                        Icon(Icons.Default.Delete, contentDescription = "Delete session", tint = FridayBluePalette.FrostBlue, modifier = Modifier.size(13.dp))
                                                     }
                                                 }
                                             }
@@ -226,18 +227,16 @@ fun DesktopAssistantScreen(
                 }
             }
 
-            // CLEAR ALL BUTTON
             TextButton(
                 onClick = onClearHistory,
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFF87171))
+                colors = ButtonDefaults.textButtonColors(contentColor = FridayBluePalette.FrostBlue)
             ) {
                 Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Clear All Chats", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Clear All Chats", fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
         }
 
-        // CHAT MESSAGES FEED
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp),
@@ -248,12 +247,11 @@ fun DesktopAssistantScreen(
             }
         }
 
-        // INPUT FIELD
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Ask FRIDAY or type command... (Enter to send, Shift+Enter for newline)", color = Color(0xFF64748B)) },
+                placeholder = { Text("Ask FRIDAY or type command... (Enter to send, Shift+Enter for newline)", color = FridayBluePalette.PlaceholderBlue) },
                 modifier = Modifier
                     .weight(1f)
                     .onPreviewKeyEvent { keyEvent ->
@@ -271,8 +269,15 @@ fun DesktopAssistantScreen(
                             false
                         }
                     },
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedContainerColor = Color(0xFF1E293B), unfocusedContainerColor = Color(0xFF1E293B)),
-                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = FridayBluePalette.PureWhite,
+                    unfocusedTextColor = FridayBluePalette.PureWhite,
+                    focusedBorderColor = FridayBluePalette.SkyBlue,
+                    unfocusedBorderColor = FridayBluePalette.EdgeSoft,
+                    focusedContainerColor = FridayBluePalette.BgElevated2,
+                    unfocusedContainerColor = FridayBluePalette.BgElevated2
+                ),
+                shape = RoundedCornerShape(22.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = {
                     if (inputText.isNotBlank()) {
@@ -281,7 +286,7 @@ fun DesktopAssistantScreen(
                     }
                 })
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             IconButton(
                 onClick = {
                     if (inputText.isNotBlank()) {
@@ -289,9 +294,9 @@ fun DesktopAssistantScreen(
                         inputText = ""
                     }
                 },
-                modifier = Modifier.size(48.dp).background(Color(0xFF0284C7), RoundedCornerShape(12.dp))
+                modifier = Modifier.size(50.dp).background(FridayBluePalette.RoyalBlue, CircleShape)
             ) {
-                Icon(imageVector = Icons.Default.Send, contentDescription = "Send", tint = Color.White)
+                Icon(imageVector = Icons.Default.Send, contentDescription = "Send", tint = FridayBluePalette.PureWhite)
             }
         }
     }

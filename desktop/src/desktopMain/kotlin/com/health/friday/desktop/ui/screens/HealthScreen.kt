@@ -1,42 +1,77 @@
 package com.health.friday.desktop.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.health.friday.desktop.repository.HealthArchiveRecordSummary
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.ui.components.StatCard
 import com.health.friday.shared.models.DailySignalDto
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
 @Composable
 fun DesktopHealthScreen(
     signals: DailySignalDto,
-    isPhoneConnected: Boolean,
     healthArchiveRecords: List<HealthArchiveRecordSummary> = emptyList()
 ) {
     var selectedTabIndex by remember { mutableStateOf(0) }
     val tabs = listOf("Overview", "Activity", "Heart", "Sleep", "Vitals", "Body")
+    var selectedArchiveFilter by remember { mutableStateOf("All") }
+    val archiveFilters = listOf("All", "Steps", "Sleep", "Heart", "Exercise", "Nutrition")
 
-    val archiveCounts = remember(healthArchiveRecords) {
-        healthArchiveRecords.groupingBy { it.recordType }.eachCount().toList().sortedBy { it.first }
+    val filteredArchiveRecords = remember(healthArchiveRecords, selectedArchiveFilter) {
+        if (selectedArchiveFilter == "All") healthArchiveRecords
+        else healthArchiveRecords.filter { rec ->
+            val t = rec.recordType.lowercase()
+            when (selectedArchiveFilter) {
+                "Steps" -> t.contains("step") || t.contains("distance")
+                "Sleep" -> t.contains("sleep")
+                "Heart" -> t.contains("heart") || t.contains("hrv") || t.contains("oxygen")
+                "Exercise" -> t.contains("exercise") || t.contains("calorie")
+                "Nutrition" -> t.contains("nutrition") || t.contains("hydration")
+                else -> true
+            }
+        }
     }
-    val recentArchiveRecords = remember(healthArchiveRecords) {
-        healthArchiveRecords.sortedByDescending { it.startTimeMs ?: it.endTimeMs ?: it.lastModifiedTimeMs }.take(10)
+
+    val archiveCounts = remember(filteredArchiveRecords) {
+        filteredArchiveRecords.groupingBy { it.recordType }.eachCount().toList().sortedBy { it.first }
+    }
+    val dailyTrendCounts = remember(filteredArchiveRecords) {
+        val zone = ZoneId.systemDefault()
+        val fmt = DateTimeFormatter.ofPattern("EEE dd MMM", Locale.getDefault())
+        filteredArchiveRecords
+            .groupBy { rec ->
+                val ts = rec.startTimeMs ?: rec.endTimeMs ?: rec.lastModifiedTimeMs
+                Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
+            }
+            .entries
+            .sortedByDescending { it.key }
+            .take(7)
+            .map { (date, recs) -> date.format(fmt) to recs.size }
+    }
+    val maxDayCount = remember(dailyTrendCounts) { (dailyTrendCounts.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1) }
+    val recentArchiveRecords = remember(filteredArchiveRecords) {
+        filteredArchiveRecords.sortedByDescending { it.startTimeMs ?: it.endTimeMs ?: it.lastModifiedTimeMs }.take(10)
     }
     val archiveDateFormat = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
 
@@ -67,23 +102,22 @@ fun DesktopHealthScreen(
     val recoveryText = if (signals.recoveryScore > 0f) "${signals.recoveryScore.toInt()}%" else "—"
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // HEALTH CATEGORY TAB ROW
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(tabs) { index, tabName ->
                 val isSelected = selectedTabIndex == index
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSelected) Color(0xFF0284C7) else Color(0xFF1E293B))
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isSelected) FridayBluePalette.RoyalBlue else FridayBluePalette.BgElevated2)
                         .clickable { selectedTabIndex = index }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = tabName.uppercase(Locale.getDefault()),
-                        color = if (isSelected) Color.White else Color(0xFF94A3B8),
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 12.sp
+                        text = tabName,
+                        color = if (isSelected) FridayBluePalette.PureWhite else FridayBluePalette.MutedBlue,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 13.sp
                     )
                 }
             }
@@ -92,171 +126,214 @@ fun DesktopHealthScreen(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (selectedTabIndex) {
                 0 -> {
-                    // OVERVIEW
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("STEPS", stepsText, "Goal: 10,000 steps", Color(0xFF4ADE80), stepsProgress, Modifier.weight(1f))
-                            StatCard("DISTANCE", distText, "Est. from step stride", Color(0xFF38BDF8), (distKm / 8f).coerceIn(0f, 1f), Modifier.weight(1f))
+                            StatCard("Steps", stepsText, "Goal: 10,000 steps", FridayBluePalette.SkyBlue, stepsProgress, Modifier.weight(1f))
+                            StatCard("Distance", distText, "Estimated from stride", FridayBluePalette.IceBlue, (distKm / 8f).coerceIn(0f, 1f), Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("HEART RATE", hrText, "Latest bpm from phone", Color(0xFFEF4444), if (signals.heartRateBpm > 0) (signals.heartRateBpm / 200f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
-                            StatCard("RESTING HR", restingHrText, "Resting avg from phone", Color(0xFFEF4444), if (signals.restingHeartRate > 0) (signals.restingHeartRate / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Heart Rate", hrText, "Latest bpm from phone", FridayBluePalette.FrostBlue, if (signals.heartRateBpm > 0) (signals.heartRateBpm / 200f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Resting HR", restingHrText, "Resting average", FridayBluePalette.CloudWhiteBlue, if (signals.restingHeartRate > 0) (signals.restingHeartRate / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("TOTAL SLEEP", sleepText, "Sleep duration & score", Color(0xFFB39DFF), if (sleepMins > 0) (sleepMins / 480f).coerceIn(0f, 1f) else ((sleepScore ?: 0) / 100f).coerceIn(0f, 1f), Modifier.weight(1f))
-                            StatCard("ACTIVE WORKOUT", activeMins?.let { "$it mins" } ?: "—", "Exercise duration", Color(0xFF3B82F6), ((activeMins ?: 0) / 60f).coerceIn(0f, 1f), Modifier.weight(1f))
+                            StatCard("Total Sleep", sleepText, "Sleep duration & score", FridayBluePalette.AzureBlue, if (sleepMins > 0) (sleepMins / 480f).coerceIn(0f, 1f) else ((sleepScore ?: 0) / 100f).coerceIn(0f, 1f), Modifier.weight(1f))
+                            StatCard("Active Workout", activeMins?.let { "$it mins" } ?: "—", "Exercise duration", FridayBluePalette.SkyBlue, ((activeMins ?: 0) / 60f).coerceIn(0f, 1f), Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("HYDRATION", water?.let { "$it ml" } ?: "0 ml", "Goal: 2,500 ml", Color(0xFF38BDF8), ((water ?: 0) / 2500f).coerceIn(0f, 1f), Modifier.weight(1f))
-                            StatCard("ACTIVE CALORIES", activeCalText, "Burned today", Color(0xFFF97316), if (signals.activeEnergyBurned > 0) (signals.activeEnergyBurned / 800f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Hydration", water?.let { "$it ml" } ?: "0 ml", "Goal: 2,500 ml", FridayBluePalette.IceBlue, ((water ?: 0) / 2500f).coerceIn(0f, 1f), Modifier.weight(1f))
+                            StatCard("Active Calories", activeCalText, "Burned today", FridayBluePalette.FrostBlue, if (signals.activeEnergyBurned > 0) (signals.activeEnergyBurned / 800f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
                         }
                     }
                 }
 
                 1 -> {
-                    // ACTIVITY
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("STEPS", stepsText, "Goal: 10,000", Color(0xFF4ADE80), stepsProgress, Modifier.weight(1f))
-                            StatCard("DISTANCE", distText, "Today", Color(0xFF38BDF8), (distKm / 8f).coerceIn(0f, 1f), Modifier.weight(1f))
+                            StatCard("Steps", stepsText, "Goal: 10,000", FridayBluePalette.SkyBlue, stepsProgress, Modifier.weight(1f))
+                            StatCard("Distance", distText, "Today", FridayBluePalette.IceBlue, (distKm / 8f).coerceIn(0f, 1f), Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("ACTIVE CALORIES", activeCalText, "Burned today", Color(0xFFF97316), if (signals.activeEnergyBurned > 0) (signals.activeEnergyBurned / 800f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
-                            StatCard("RECOVERY SCORE", recoveryText, "Readiness", Color(0xFF4ADE80), if (signals.recoveryScore > 0f) (signals.recoveryScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Active Calories", activeCalText, "Burned today", FridayBluePalette.FrostBlue, if (signals.activeEnergyBurned > 0) (signals.activeEnergyBurned / 800f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Recovery Score", recoveryText, "Readiness", FridayBluePalette.AzureBlue, if (signals.recoveryScore > 0f) (signals.recoveryScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("ACTIVE TIME", activeMins?.let { "$it mins" } ?: "—", "Exercise duration", Color(0xFF3B82F6), ((activeMins ?: 0) / 60f).coerceIn(0f, 1f), Modifier.weight(1f))
-                            StatCard("FLOORS CLIMBED", "—", "Climbed today", Color(0xFF4ADE80), 0f, Modifier.weight(1f))
+                            StatCard("Active Time", activeMins?.let { "$it mins" } ?: "—", "Exercise duration", FridayBluePalette.SkyBlue, ((activeMins ?: 0) / 60f).coerceIn(0f, 1f), Modifier.weight(1f))
+                            StatCard("Floors Climbed", "—", "Climbed today", FridayBluePalette.IceBlue, 0f, Modifier.weight(1f))
                         }
                     }
                 }
 
                 2 -> {
-                    // HEART
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("HEART RATE", hrText, "Latest bpm", Color(0xFFEF4444), if (signals.heartRateBpm > 0) (signals.heartRateBpm / 200f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
-                            StatCard("RESTING HR", restingHrText, "Resting avg", Color(0xFFEF4444), if (signals.restingHeartRate > 0) (signals.restingHeartRate / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Heart Rate", hrText, "Latest bpm", FridayBluePalette.SkyBlue, if (signals.heartRateBpm > 0) (signals.heartRateBpm / 200f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Resting HR", restingHrText, "Resting average", FridayBluePalette.IceBlue, if (signals.restingHeartRate > 0) (signals.restingHeartRate / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("STRESS INDEX", stressText, "HRV stress metric", Color(0xFFF97316), if (signals.stressScore > 0f) (signals.stressScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
-                            StatCard("RECOVERY SCORE", recoveryText, "Autonomic readiness", Color(0xFF4ADE80), if (signals.recoveryScore > 0f) (signals.recoveryScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Stress Index", stressText, "HRV stress metric", FridayBluePalette.FrostBlue, if (signals.stressScore > 0f) (signals.stressScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Recovery Score", recoveryText, "Autonomic readiness", FridayBluePalette.AzureBlue, if (signals.recoveryScore > 0f) (signals.recoveryScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
                         }
                     }
                     item {
-                        StatCard("HEART RATE VARIABILITY (HRV)", hrvText, "RMSSD recovery metric", Color(0xFFEF4444), if (signals.hrv > 0f) (signals.hrv / 100f).coerceIn(0f, 1f) else 0f, Modifier.fillMaxWidth())
+                        StatCard("Heart Rate Variability (HRV)", hrvText, "RMSSD recovery metric", FridayBluePalette.SkyBlue, if (signals.hrv > 0f) (signals.hrv / 100f).coerceIn(0f, 1f) else 0f, Modifier.fillMaxWidth())
                     }
                 }
 
                 3 -> {
-                    // SLEEP
                     item {
-                        StatCard("TOTAL SLEEP", sleepText, "Duration & recovery score", Color(0xFFB39DFF), if (sleepMins > 0) (sleepMins / 480f).coerceIn(0f, 1f) else ((sleepScore ?: 0) / 100f).coerceIn(0f, 1f), Modifier.fillMaxWidth())
+                        StatCard("Total Sleep", sleepText, "Duration & recovery score", FridayBluePalette.SkyBlue, if (sleepMins > 0) (sleepMins / 480f).coerceIn(0f, 1f) else ((sleepScore ?: 0) / 100f).coerceIn(0f, 1f), Modifier.fillMaxWidth())
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("SLEEP SCORE", sleepScore?.let { "$it%" } ?: "—", "Overall sleep quality", Color(0xFFB39DFF), ((sleepScore ?: 0) / 100f).coerceIn(0f, 1f), Modifier.weight(1f))
-                            StatCard("DAYTIME NAPS", "0 naps", "Daytime naps", Color(0xFFB39DFF), 0f, Modifier.weight(1f))
+                            StatCard("Sleep Score", sleepScore?.let { "$it%" } ?: "—", "Overall sleep quality", FridayBluePalette.IceBlue, ((sleepScore ?: 0) / 100f).coerceIn(0f, 1f), Modifier.weight(1f))
+                            StatCard("Daytime Naps", "0 naps", "Daytime naps", FridayBluePalette.FrostBlue, 0f, Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("SLEEP HR", restingHrText, "Avg sleep HR", Color(0xFFB39DFF), 0f, Modifier.weight(1f))
-                            StatCard("SLEEP HRV", hrvText, "Sleep RMSSD", Color(0xFFB39DFF), 0f, Modifier.weight(1f))
+                            StatCard("Sleep HR", restingHrText, "Average sleep HR", FridayBluePalette.AzureBlue, 0f, Modifier.weight(1f))
+                            StatCard("Sleep HRV", hrvText, "Sleep RMSSD", FridayBluePalette.CloudWhiteBlue, 0f, Modifier.weight(1f))
                         }
                     }
                 }
 
                 4 -> {
-                    // VITALS
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("SpO₂ BLOOD OXYGEN", spO2Text, "Blood oxygen %", Color(0xFF38BDF8), if (signals.bloodOxygenPercentage > 0f) (signals.bloodOxygenPercentage / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
-                            StatCard("BREATHING RATE", "—", "Breaths per min", Color(0xFF38BDF8), 0f, Modifier.weight(1f))
+                            StatCard("SpO2 Blood Oxygen", spO2Text, "Blood oxygen %", FridayBluePalette.SkyBlue, if (signals.bloodOxygenPercentage > 0f) (signals.bloodOxygenPercentage / 100f).coerceIn(0f, 1f) else 0f, Modifier.weight(1f))
+                            StatCard("Breathing Rate", "—", "Breaths per min", FridayBluePalette.IceBlue, 0f, Modifier.weight(1f))
                         }
                     }
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("BLOOD PRESSURE", "—", "systolic/diastolic mmHg", Color(0xFFEF4444), 0f, Modifier.weight(1f))
-                            StatCard("BLOOD GLUCOSE", "—", "mmol/L", Color(0xFFF97316), 0f, Modifier.weight(1f))
+                            StatCard("Blood Pressure", "—", "systolic/diastolic mmHg", FridayBluePalette.FrostBlue, 0f, Modifier.weight(1f))
+                            StatCard("Blood Glucose", "—", "mmol/L", FridayBluePalette.AzureBlue, 0f, Modifier.weight(1f))
                         }
                     }
                     item {
-                        StatCard("THERMAL GUARD", "36.2 °C", "Normal body temperature", Color(0xFFF97316), 0.36f, Modifier.fillMaxWidth())
+                        StatCard("Body Temperature", "36.2 °C", "Normal range", FridayBluePalette.CloudWhiteBlue, 0.36f, Modifier.fillMaxWidth())
                     }
                 }
 
                 else -> {
-                    // BODY
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatCard("BODY WEIGHT & FAT", "—", "Weight & Fat %", Color(0xFF3B82F6), 0f, Modifier.weight(1f))
-                            StatCard("VO₂ MAX", "—", "mL/kg/min", Color(0xFF3B82F6), 0f, Modifier.weight(1f))
+                            StatCard("Body Weight & Fat", "—", "Weight & Fat %", FridayBluePalette.SkyBlue, 0f, Modifier.weight(1f))
+                            StatCard("VO2 Max", "—", "mL/kg/min", FridayBluePalette.IceBlue, 0f, Modifier.weight(1f))
                         }
                     }
                     item {
-                        StatCard("STRESS INDEX", stressText, "HRV stress level", Color(0xFF38BDF8), if (signals.stressScore > 0f) (signals.stressScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.fillMaxWidth())
+                        StatCard("Stress Index", stressText, "HRV stress level", FridayBluePalette.FrostBlue, if (signals.stressScore > 0f) (signals.stressScore / 100f).coerceIn(0f, 1f) else 0f, Modifier.fillMaxWidth())
                     }
                 }
             }
 
-            // CONNECTION STATUS CARD
             item {
-                Surface(color = Color(0xFF1E293B), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Health Connect & Telemetry Bridge", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Surface(
+                    color = FridayBluePalette.BgElevated2,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Health Connect & Encrypted Sync", color = FridayBluePalette.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text(
-                            "Health Connect records and telemetry are synced securely through your encrypted Google Drive Vault.",
-                            color = Color(0xFFCBD5E1), fontSize = 13.sp
+                            "Health Connect records and daily metrics are synced automatically through your encrypted Google Drive vault.",
+                            color = FridayBluePalette.CloudWhiteBlue, fontSize = 13.sp
                         )
                     }
                 }
             }
 
-            // Encrypted Health Connect archive overview. Only metadata is rendered;
-            // full per-record payloads remain in the protected cloud-sync store.
             item {
-                Surface(color = Color(0xFF1E293B), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Encrypted Health Connect Archive", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Surface(
+                    color = FridayBluePalette.BgElevated2,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Multi-Day Health Trends & Archive", color = FridayBluePalette.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text(
-                            "${healthArchiveRecords.size} records across ${archiveCounts.size} record types",
-                            color = Color(0xFF94A3B8), fontSize = 12.sp
+                            "${filteredArchiveRecords.size} of ${healthArchiveRecords.size} records across ${archiveCounts.size} record types",
+                            color = FridayBluePalette.MutedBlue, fontSize = 12.sp
                         )
-                        if (healthArchiveRecords.isEmpty()) {
-                            Text("No Health Connect archive records have been synced to this PC yet.", color = Color(0xFFCBD5E1), fontSize = 13.sp)
-                        } else {
-                            archiveCounts.forEach { (recordType, count) ->
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(recordType, color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                                    Text(count.toString(), color = Color(0xFF38BDF8), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                }
-                            }
-                            HorizontalDivider(color = Color(0xFF334155))
-                            Text("Recently updated records", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            recentArchiveRecords.forEach { record ->
-                                val timestamp = record.startTimeMs ?: record.endTimeMs ?: record.lastModifiedTimeMs
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(record.recordType, color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(archiveFilters) { _, label ->
+                                val active = selectedArchiveFilter == label
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (active) FridayBluePalette.RoyalBlue else FridayBluePalette.BgElevated1)
+                                        .clickable { selectedArchiveFilter = label }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
                                     Text(
-                                        "${archiveDateFormat.format(Date(timestamp))}  •  ${record.dataOriginPackage}",
-                                        color = Color(0xFF94A3B8), fontSize = 11.sp
+                                        text = label,
+                                        color = if (active) FridayBluePalette.PureWhite else FridayBluePalette.MutedBlue,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
-                            Text("Raw record payloads are not displayed in this overview.", color = Color(0xFF64748B), fontSize = 11.sp)
+                        }
+
+                        if (filteredArchiveRecords.isEmpty()) {
+                            Text("No matching Health Connect archive records synced yet.", color = FridayBluePalette.MutedBlue, fontSize = 13.sp)
+                        } else {
+                            if (dailyTrendCounts.isNotEmpty()) {
+                                Text("7-Day Synced Activity Volume", color = FridayBluePalette.IceBlue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                dailyTrendCounts.forEach { (dayLabel, count) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(dayLabel, color = FridayBluePalette.CloudWhiteBlue, fontSize = 11.sp, modifier = Modifier.width(88.dp))
+                                        LinearProgressIndicator(
+                                            progress = { (count.toFloat() / maxDayCount.toFloat()).coerceIn(0.05f, 1f) },
+                                            color = FridayBluePalette.SkyBlue,
+                                            trackColor = FridayBluePalette.BgElevated1,
+                                            modifier = Modifier.weight(1f).height(7.dp).clip(CircleShape)
+                                        )
+                                        Text("$count rec", color = FridayBluePalette.MutedBlue, fontSize = 11.sp)
+                                    }
+                                }
+                                HorizontalDivider(color = FridayBluePalette.EdgeDim)
+                            }
+
+                            archiveCounts.forEach { (recordType, count) ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(recordType, color = FridayBluePalette.CloudWhiteBlue, fontSize = 12.sp)
+                                    Text(count.toString(), color = FridayBluePalette.SkyBlue, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                }
+                            }
+                            HorizontalDivider(color = FridayBluePalette.EdgeDim)
+                            Text("Recently updated records", color = FridayBluePalette.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            recentArchiveRecords.forEach { record ->
+                                val timestamp = record.startTimeMs ?: record.endTimeMs ?: record.lastModifiedTimeMs
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(record.recordType, color = FridayBluePalette.SnowWhite, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "${archiveDateFormat.format(Date(timestamp))}  •  ${record.dataOriginPackage}",
+                                        color = FridayBluePalette.MutedBlue, fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Text("Raw record payloads are kept encrypted.", color = FridayBluePalette.PlaceholderBlue, fontSize = 11.sp)
                         }
                     }
                 }

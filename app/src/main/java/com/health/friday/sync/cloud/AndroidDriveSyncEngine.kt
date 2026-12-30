@@ -1,7 +1,9 @@
 package com.health.friday.sync.cloud
 
+import android.accounts.Account
 import android.app.PendingIntent
 import android.content.Context
+import android.util.Log
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -11,6 +13,7 @@ import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import com.health.friday.shared.sync.cloud.CloudSyncKeyEnvelope
 import com.health.friday.shared.sync.cloud.CloudSyncStore
+import com.health.friday.shared.sync.cloud.DebouncedSyncTrigger
 import com.health.friday.shared.sync.cloud.EncryptedSyncPayload
 import com.health.friday.shared.sync.cloud.SyncBatch
 import com.health.friday.shared.sync.cloud.SyncCursor
@@ -18,22 +21,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import com.health.friday.shared.sync.cloud.DebouncedSyncTrigger
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 data class DriveSyncResult(
@@ -41,7 +43,8 @@ data class DriveSyncResult(
     val uploadedBatches: Int,
     val uploadedOperations: Int,
     val downloadedBatches: Int,
-    val appliedOperations: Int
+    val appliedOperations: Int,
+    val skippedForeignBatches: Int = 0
 )
 
 sealed interface DriveAuthorizationResult {
@@ -94,15 +97,21 @@ private suspend fun <T> Task<T>.awaitTask(): T =
     }
 
 suspend fun obtainDriveAuthorization(
-    context: Context
+    context: Context,
+    accountEmail: String? = null
 ): DriveAuthorizationResult {
-    val request = AuthorizationRequest.builder()
+    val requestBuilder = AuthorizationRequest.builder()
         .setRequestedScopes(
             listOf(
                 Scope("https://www.googleapis.com/auth/drive.file")
             )
         )
-        .build()
+
+    if (!accountEmail.isNullOrBlank() && accountEmail.contains("@")) {
+        requestBuilder.setAccount(Account(accountEmail, "com.google"))
+    }
+
+    val request = requestBuilder.build()
 
     return try {
         val result: AuthorizationResult =
@@ -236,8 +245,9 @@ class AndroidDriveSyncEngine(
         }
 
         statusRepository?.updateStatus(DriveSyncState.SYNCING)
+        val savedEmail = statusRepository?.status?.value?.accountEmail
 
-        return when (val authorization = obtainDriveAuthorization(context.applicationContext)) {
+        return when (val authorization = obtainDriveAuthorization(context.applicationContext, savedEmail)) {
             is DriveAuthorizationResult.Authorized ->
                 executeSyncWithToken(
                     context = context.applicationContext,
@@ -272,18 +282,23 @@ class AndroidDriveSyncEngine(
      */
     suspend fun performSyncWithAccessToken(
         context: Context,
-        accessToken: String
-    ): DriveSyncExecutionResult =
-        syncMutex.withLock {
+        accessToken: String,
+        onProgress: ((String) -> Unit)? = null
+    ): DriveSyncExecutionResult {
+        Log.i(TAG, "performSyncWithAccessToken waiting for syncMutex")
+        return syncMutex.withLock {
             performSyncWithAccessTokenLocked(
                 context = context,
-                accessToken = accessToken
+                accessToken = accessToken,
+                onProgress = onProgress
             )
         }
+    }
 
     private suspend fun performSyncWithAccessTokenLocked(
         context: Context,
-        accessToken: String
+        accessToken: String,
+        onProgress: ((String) -> Unit)? = null
     ): DriveSyncExecutionResult {
         require(accessToken.isNotBlank()) { "accessToken must not be blank" }
 
@@ -298,17 +313,19 @@ class AndroidDriveSyncEngine(
         return executeSyncWithToken(
             context = context.applicationContext,
             accessToken = accessToken,
-            retryAfter401 = true
+            retryAfter401 = true,
+            onProgress = onProgress
         )
     }
 
     private suspend fun executeSyncWithToken(
         context: Context,
         accessToken: String,
-        retryAfter401: Boolean
+        retryAfter401: Boolean,
+        onProgress: ((String) -> Unit)? = null
     ): DriveSyncExecutionResult {
         try {
-            val result = performSync(accessToken)
+            val result = performSync(accessToken, onProgress)
             statusRepository?.updateStatus(DriveSyncState.SUCCESS)
             return DriveSyncExecutionResult.Success(result)
         } catch (e: CancellationException) {
@@ -324,10 +341,11 @@ class AndroidDriveSyncEngine(
 
             // A 401 can occur after a long-running sync. Ask Google Identity
             // for a fresh token and retry the complete sync at most once.
-            return when (val authorization = obtainDriveAuthorization(context)) {
+            val savedEmail = statusRepository?.status?.value?.accountEmail
+            return when (val authorization = obtainDriveAuthorization(context, savedEmail)) {
                 is DriveAuthorizationResult.Authorized -> {
                     try {
-                        val result = performSync(authorization.accessToken)
+                        val result = performSync(authorization.accessToken, onProgress)
                         statusRepository?.updateStatus(DriveSyncState.SUCCESS)
                         DriveSyncExecutionResult.Success(result)
                     } catch (e: CancellationException) {
@@ -378,11 +396,27 @@ class AndroidDriveSyncEngine(
         }
     }
 
+    fun clearDriveCache() {
+        drive.clearFolderCache()
+    }
+
+    suspend fun resetCursor() = withContext(Dispatchers.IO) {
+        cloudSyncStore.saveCursor(SyncCursor())
+    }
+
+    suspend fun hasRemoteRecoveryEnvelope(accessToken: String): Boolean = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank())
+        val folderId = drive.ensureVaultFolder(accessToken)
+        drive.findLatestRecoveryEnvelope(accessToken, folderId) != null
+    }
+
     suspend fun backUpRecoveryKey(
         accessToken: String,
         passphrase: CharArray
     ): CloudSyncKeyEnvelope = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank())
+        val startMs = System.currentTimeMillis()
+        Log.i(TAG, "backUpRecoveryKey: creating recovery envelope")
         val envelope = security.createRecoveryEnvelope(passphrase)
         val folderId = drive.ensureVaultFolder(accessToken)
         val fileName = "${DriveVaultClient.RECOVERY_FILE_PREFIX}${envelope.createdAtMs}${DriveVaultClient.RECOVERY_FILE_SUFFIX}"
@@ -394,6 +428,7 @@ class AndroidDriveSyncEngine(
             content = content,
             appProperties = mapOf("fridayKind" to "key-envelope", "keyId" to envelope.keyId)
         )
+        Log.i(TAG, "backUpRecoveryKey: uploaded envelope in ${System.currentTimeMillis() - startMs}ms")
         envelope
     }
 
@@ -402,6 +437,7 @@ class AndroidDriveSyncEngine(
         passphrase: CharArray
     ): CloudSyncKeyEnvelope = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank())
+        val startMs = System.currentTimeMillis()
         val folderId = drive.ensureVaultFolder(accessToken)
         val file = drive.findLatestRecoveryEnvelope(accessToken, folderId)
             ?: error("No FRIDAY recovery-key envelope was found in this Google Drive vault")
@@ -409,10 +445,26 @@ class AndroidDriveSyncEngine(
         val envelope = json.decodeFromString(CloudSyncKeyEnvelope.serializer(), content)
         envelope.validate()
         security.restoreFromEnvelope(envelope, passphrase)
+        Log.i(TAG, "restoreRecoveryKey: restored envelope in ${System.currentTimeMillis() - startMs}ms")
         envelope
     }
 
-    suspend fun performSync(accessToken: String): DriveSyncResult =
+    private data class UploadSummary(
+        val batches: Int,
+        val operations: Int,
+        val uploadedBatchIds: Set<String>
+    )
+
+    private sealed interface RemoteBatchFetch {
+        data class Decrypted(val batch: SyncBatch) : RemoteBatchFetch
+        object ForeignKey : RemoteBatchFetch
+        object Missing : RemoteBatchFetch
+    }
+
+    suspend fun performSync(
+        accessToken: String,
+        onProgress: ((String) -> Unit)? = null
+    ): DriveSyncResult =
         withContext(Dispatchers.IO) {
             require(accessToken.isNotBlank()) {
                 "accessToken must not be blank"
@@ -421,11 +473,14 @@ class AndroidDriveSyncEngine(
                 "FRIDAY cloud key is not initialized. Back up or restore the recovery key first."
             }
 
+            val syncStartMs = System.currentTimeMillis()
+            Log.i(TAG, "performSync: starting")
+            onProgress?.invoke("Connecting to Google Drive vault...")
             val folderId = drive.ensureVaultFolder(accessToken)
 
             var backfilledRecords = 0
-            var uploadResult: Pair<Int, Int>? = null
-            var downloadResult: Pair<Int, Int>? = null
+            var uploadSummary: UploadSummary? = null
+            var downloadResult: Triple<Int, Int, Int>? = null
 
             var backfillFailure: Exception? = null
             var uploadFailure: Exception? = null
@@ -433,34 +488,53 @@ class AndroidDriveSyncEngine(
 
             // Legacy backfill.
             try {
+                onProgress?.invoke("Preparing local records for encryption...")
+                val backfillStartMs = System.currentTimeMillis()
                 backfilledRecords = backfill.run().totalRecords
+                Log.i(TAG, "performSync: backfill wrote $backfilledRecords records in ${System.currentTimeMillis() - backfillStartMs}ms")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w(TAG, "performSync: backfill failed: ${e.message}", e)
                 backfillFailure = e
             }
 
             // Upload already-pending operations even if backfill failed.
             try {
-                uploadResult = uploadPendingOutbox(
+                val uploadStartMs = System.currentTimeMillis()
+                uploadSummary = uploadPendingOutbox(
                     accessToken = accessToken,
-                    folderId = folderId
+                    folderId = folderId,
+                    onProgress = onProgress
+                )
+                Log.i(
+                    TAG,
+                    "performSync: uploaded ${uploadSummary.batches} batches (${uploadSummary.operations} ops) in ${System.currentTimeMillis() - uploadStartMs}ms"
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w(TAG, "performSync: upload failed: ${e.message}", e)
                 uploadFailure = e
             }
 
             // Always attempt download after the upload path attempts.
             try {
+                val downloadStartMs = System.currentTimeMillis()
                 downloadResult = downloadRemoteBatches(
                     accessToken = accessToken,
-                    folderId = folderId
+                    folderId = folderId,
+                    recentlyUploadedBatchIds = uploadSummary?.uploadedBatchIds.orEmpty(),
+                    onProgress = onProgress
+                )
+                Log.i(
+                    TAG,
+                    "performSync: downloaded ${downloadResult.first} batches (applied=${downloadResult.second}, skippedForeign=${downloadResult.third}) in ${System.currentTimeMillis() - downloadStartMs}ms"
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w(TAG, "performSync: download failed: ${e.message}", e)
                 downloadFailure = e
             }
 
@@ -483,27 +557,30 @@ class AndroidDriveSyncEngine(
                 throw primary
             }
 
-            val uploaded = checkNotNull(uploadResult)
+            val uploaded = checkNotNull(uploadSummary)
             val downloaded = checkNotNull(downloadResult)
+            Log.i(TAG, "performSync: completed in ${System.currentTimeMillis() - syncStartMs}ms")
 
             DriveSyncResult(
                 backfilledRecords = backfilledRecords,
-                uploadedBatches = uploaded.first,
-                uploadedOperations = uploaded.second,
+                uploadedBatches = uploaded.batches,
+                uploadedOperations = uploaded.operations,
                 downloadedBatches = downloaded.first,
-                appliedOperations = downloaded.second
+                appliedOperations = downloaded.second,
+                skippedForeignBatches = downloaded.third
             )
         }
 
     private suspend fun uploadPendingOutbox(
         accessToken: String,
-        folderId: String
-    ): Pair<Int, Int> {
+        folderId: String,
+        onProgress: ((String) -> Unit)? = null
+    ): UploadSummary {
         val pending = cloudSyncStore.pendingOutbox(
             limit = MAX_OPERATIONS_PER_BATCH * MAX_BATCHES_PER_SYNC
         )
 
-        if (pending.isEmpty()) return 0 to 0
+        if (pending.isEmpty()) return UploadSummary(0, 0, emptySet())
 
         // Snapshot and partition once. Every worker receives a distinct batch.
         val batches = pending.chunked(MAX_OPERATIONS_PER_BATCH).map { operations ->
@@ -517,7 +594,15 @@ class AndroidDriveSyncEngine(
             ).also { it.validate() }
         }
 
+        onProgress?.invoke("Uploading encrypted data (0/${batches.size})...")
+        val existingByName = if (batches.size > 1) {
+            drive.listBatchFiles(accessToken, folderId).associateBy { it.name }
+        } else {
+            null
+        }
+
         val semaphore = Semaphore(UPLOAD_CONCURRENCY)
+        val completedCount = AtomicInteger(0)
 
         val outcomes = supervisorScope {
             batches.map { batch ->
@@ -536,11 +621,15 @@ class AndroidDriveSyncEngine(
                                         "${batch.batchId}" +
                                         "${DriveVaultClient.BATCH_FILE_SUFFIX}"
 
-                                val existingFile = drive.findTextFile(
-                                    accessToken,
-                                    folderId,
-                                    fileName
-                                )
+                                val existingFile = if (existingByName != null) {
+                                    existingByName[fileName]
+                                } else {
+                                    drive.findTextFile(
+                                        accessToken,
+                                        folderId,
+                                        fileName
+                                    )
+                                }
 
                                 if (existingFile == null) {
                                     drive.uploadTextFile(
@@ -590,7 +679,9 @@ class AndroidDriveSyncEngine(
                                     uploadedAtMs = System.currentTimeMillis()
                                 )
 
-                                batch.operations.size
+                                val done = completedCount.incrementAndGet()
+                                onProgress?.invoke("Uploading encrypted data ($done/${batches.size})...")
+                                batch.batchId to batch.operations.size
                             }
                         )
                     } catch (e: CancellationException) {
@@ -617,16 +708,23 @@ class AndroidDriveSyncEngine(
             throw primary
         }
 
-        return outcomes.size to outcomes.sumOf {
-            it.getOrThrow()
-        }
+        val uploadedPairs = outcomes.map { it.getOrThrow() }
+        return UploadSummary(
+            batches = uploadedPairs.size,
+            operations = uploadedPairs.sumOf { it.second },
+            uploadedBatchIds = uploadedPairs.mapTo(mutableSetOf()) { it.first }
+        )
     }
 
     private suspend fun downloadRemoteBatches(
         accessToken: String,
-        folderId: String
-    ): Pair<Int, Int> {
+        folderId: String,
+        recentlyUploadedBatchIds: Set<String> = emptySet(),
+        onProgress: ((String) -> Unit)? = null
+    ): Triple<Int, Int, Int> {
+        onProgress?.invoke("Checking for changes from other devices...")
         val currentCursor = cloudSyncStore.readCursor()
+        var activeFolderId = folderId
 
         val files: List<DriveVaultFile>
         val nextPageToken: String
@@ -635,20 +733,24 @@ class AndroidDriveSyncEngine(
         if (pageToken == null) {
             // Establish checkpoint BEFORE baseline scan.
             val startToken = drive.fetchStartPageToken(accessToken)
-            files = drive.listBatchFiles(accessToken, folderId)
+            files = drive.listBatchFiles(accessToken, activeFolderId)
             nextPageToken = startToken
         } else {
             val changesResult = try {
                 drive.fetchChanges(
                     accessToken = accessToken,
                     pageToken = pageToken,
-                    folderId = folderId
+                    folderId = activeFolderId
                 )
             } catch (e: DriveHttpException) {
-                if (e.statusCode == 410) {
-                    // HTTP 410: Page token expired/invalid. Perform baseline recovery.
+                if (e.statusCode == 410 || e.statusCode == 404) {
+                    if (e.statusCode == 404) {
+                        drive.clearFolderCache()
+                        activeFolderId = drive.ensureVaultFolder(accessToken)
+                    }
+                    // HTTP 410/404: Page token expired or folder moved. Perform baseline recovery.
                     val startToken = drive.fetchStartPageToken(accessToken)
-                    val baselineFiles = drive.listBatchFiles(accessToken, folderId)
+                    val baselineFiles = drive.listBatchFiles(accessToken, activeFolderId)
                     DriveChangesResult(baselineFiles, startToken)
                 } else {
                     throw e
@@ -661,38 +763,79 @@ class AndroidDriveSyncEngine(
 
         var downloaded = 0
         var applied = 0
+        var skippedForeign = 0
 
         // A file can appear more than once in a Changes API response.
+        // Skip batches this device literally just uploaded in the same performSync pass.
         val uniqueFiles = files
             .filter {
                 it.name.startsWith(DriveVaultClient.BATCH_FILE_PREFIX) &&
                     it.name.endsWith(DriveVaultClient.BATCH_FILE_SUFFIX)
             }
             .distinctBy { it.id }
+            .filter { file ->
+                val batchId = file.name
+                    .removePrefix(DriveVaultClient.BATCH_FILE_PREFIX)
+                    .removeSuffix(DriveVaultClient.BATCH_FILE_SUFFIX)
+                batchId !in recentlyUploadedBatchIds
+            }
 
-        for (file in uniqueFiles) {
-            val content = drive.downloadTextFile(
-                accessToken = accessToken,
-                fileId = file.id
-            )
+        if (uniqueFiles.isNotEmpty()) {
+            onProgress?.invoke("Downloading remote updates (0/${uniqueFiles.size})...")
+            val semaphore = Semaphore(DOWNLOAD_CONCURRENCY)
+            val fetchedCount = AtomicInteger(0)
 
-            val encrypted = json.decodeFromString(
-                EncryptedSyncPayload.serializer(),
-                content
-            )
+            for (chunk in uniqueFiles.chunked(DOWNLOAD_CHUNK_SIZE)) {
+                val fetchedChunk = supervisorScope {
+                    chunk.map { file ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                val content = try {
+                                    drive.downloadTextFile(
+                                        accessToken = accessToken,
+                                        fileId = file.id
+                                    )
+                                } catch (e: DriveHttpException) {
+                                    if (e.statusCode == 404) return@withPermit RemoteBatchFetch.Missing else throw e
+                                }
 
-            val batch = security.decryptBatch(encrypted)
+                                val encrypted = json.decodeFromString(
+                                    EncryptedSyncPayload.serializer(),
+                                    content
+                                )
 
-            // Keep the old page token during ingestion of remote batches.
-            val result = cloudSyncStore.ingestRemoteBatch(
-                batch = batch,
-                nextCursor = currentCursor.copy(
-                    lastSuccessfulSyncAtMs = System.currentTimeMillis()
-                )
-            )
+                                val batch = try {
+                                    security.decryptBatch(encrypted)
+                                } catch (_: ForeignSyncKeyException) {
+                                    return@withPermit RemoteBatchFetch.ForeignKey
+                                }
 
-            downloaded++
-            applied += result.appliedOperations
+                                val done = fetchedCount.incrementAndGet()
+                                onProgress?.invoke("Downloading & applying updates ($done/${uniqueFiles.size})...")
+                                RemoteBatchFetch.Decrypted(batch)
+                            }
+                        }
+                    }.awaitAll()
+                }
+
+                for (item in fetchedChunk) {
+                    when (item) {
+                        RemoteBatchFetch.Missing -> Unit
+                        RemoteBatchFetch.ForeignKey -> skippedForeign++
+                        is RemoteBatchFetch.Decrypted -> {
+                            // Keep the old page token during ingestion of remote batches.
+                            val result = cloudSyncStore.ingestRemoteBatch(
+                                batch = item.batch,
+                                nextCursor = currentCursor.copy(
+                                    lastSuccessfulSyncAtMs = System.currentTimeMillis()
+                                )
+                            )
+                            downloaded++
+                            applied += result.appliedOperations
+                        }
+                    }
+                }
+            }
         }
 
         // Commit the new checkpoint cursor ONLY after successful processing of all changed files.
@@ -703,12 +846,12 @@ class AndroidDriveSyncEngine(
             )
         )
 
-        return downloaded to applied
+        return Triple(downloaded, applied, skippedForeign)
     }
 
 
     /**
-     * Deletes all FRIDAY_Vault batch files from Google Drive, then wipes the
+     * Deletes all FRIDAY_Vault batch and recovery files from Google Drive, then wipes the
      * local master key. Called by the UI's "Delete everything" option.
      * Best-effort: local key is wiped even if the Drive deletion partially fails.
      */
@@ -716,17 +859,22 @@ class AndroidDriveSyncEngine(
         require(accessToken.isNotBlank())
         try {
             val folderId = drive.ensureVaultFolder(accessToken)
-            val files = drive.listBatchFiles(accessToken, folderId)
-            for (file in files) {
+            val batchFiles = drive.listBatchFiles(accessToken, folderId)
+            val envelopeFiles = drive.listRecoveryEnvelopes(accessToken, folderId)
+            for (file in batchFiles + envelopeFiles) {
                 runCatching { drive.deleteFile(accessToken, file.id) }
             }
+            drive.clearFolderCache()
         } finally {
             security.deleteLocalKey()
         }
     }
 
     companion object {
+        private const val TAG = "FridayDriveSync"
         private const val UPLOAD_CONCURRENCY = 3
+        private const val DOWNLOAD_CONCURRENCY = 4
+        private const val DOWNLOAD_CHUNK_SIZE = 8
         private const val MAX_OPERATIONS_PER_BATCH = 200
         private const val MAX_BATCHES_PER_SYNC = 50
     }

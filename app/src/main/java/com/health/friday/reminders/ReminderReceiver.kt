@@ -1,17 +1,12 @@
 
 package com.health.friday.reminders
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationCompat
-import com.health.friday.MainActivity
-import com.health.friday.R
+import com.health.friday.FridayApplication
 import com.health.friday.data.local.FridayDatabase
-import com.health.friday.proactive.ProactiveVoiceActivity
+import com.health.friday.ui.liveupdate.FridayLiveUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -113,125 +108,43 @@ class ReminderReceiver : BroadcastReceiver() {
             return
         }
 
-        val launchIntent =
-            Intent(
-                context,
-                MainActivity::class.java
-            ).apply {
+        val dueAtMillis = reminder?.timeMillis
+            ?: (System.currentTimeMillis() + if (isPreAlert) 30 * 60 * 1000L else 0L)
 
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-            }
-
-        val contentPendingIntent =
-            PendingIntent.getActivity(
-                context,
-
-                if (reminderId > 0L) {
-                    reminderId.toInt()
-                } else {
-                    System.currentTimeMillis()
-                        .toInt()
-                },
-
-                launchIntent,
-
-                PendingIntent.FLAG_UPDATE_CURRENT or
-                        PendingIntent.FLAG_IMMUTABLE
-            )
-
-        val notificationManager =
-            context.getSystemService(
-                Context.NOTIFICATION_SERVICE
-            ) as NotificationManager
-
-        val channel =
-            NotificationChannel(
-                CHANNEL_ID,
-
-                "FRIDAY Reminders",
-
-                NotificationManager.IMPORTANCE_HIGH
-            )
-
-        notificationManager.createNotificationChannel(
-            channel
-        )
-
-        val notification =
-            NotificationCompat.Builder(
-                context,
-                CHANNEL_ID
-            )
-                .setSmallIcon(
-                    R.mipmap.ic_launcher
-                )
-                .setContentTitle(
-                    title
-                )
-                .setContentText(
-                    message
-                )
-                .setPriority(
-                    NotificationCompat.PRIORITY_HIGH
-                )
-                .setAutoCancel(
-                    true
-                )
-                .setContentIntent(
-                    contentPendingIntent
-                )
-                .build()
-
-        notificationManager.notify(
-            if (reminderId > 0L) {
-                reminderId.toInt()
-            } else {
-                System.currentTimeMillis()
-                    .toInt()
-            },
-
-            notification
-        )
-
-        // Launch Proactive Voice Turn ("Speak-Then-Listen" overlay)
-        val proactiveVoiceMessage = if (isPreAlert) {
-            "Hey boss, you have to start '$title' in 30 minutes!"
+        val speakPrompt = if (isPreAlert) {
+            "Upcoming reminder in 30 minutes: $title. ${message.ifBlank { "" }}".trim()
         } else {
-            "Hey boss, it's time for '$title'!"
+            "Reminder: $title. ${message.ifBlank { "" }}".trim()
         }
 
-        runCatching {
-            ProactiveVoiceActivity.launch(
-                context = context,
-                message = proactiveVoiceMessage,
-                nudgeType = if (isPreAlert) "reminder_pre_alert" else "reminder_due",
-                nudgeId = reminderId
-            )
-        }
+        FridayLiveUpdateManager.postReminderLiveUpdate(
+            context = context,
+            reminderId = reminderId,
+            title = title,
+            message = message,
+            dueAtMillis = dueAtMillis,
+            repeatDaily = repeatDaily,
+            isPreAlert = isPreAlert,
+            speakText = speakPrompt
+        )
+
+        val appContext = context.applicationContext
+        val container = (appContext as? FridayApplication)?.container
+        val reminderRepo = container?.reminderRepository ?: ReminderRepository(
+            reminderDao = database.reminderDao(),
+            scheduler = ReminderScheduler(appContext)
+        )
 
         /*
          * One-time reminder:
          *
-         * It has fired, so keep it in Room but disable it.
-         * This prevents it from being resurrected after reboot.
+         * Only complete it when the actual due alarm fires (not the 30m pre-alert),
+         * keeping it in Room as completed/disabled so it won't resurrect after reboot.
          */
-        if (!repeatDaily) {
+        if (!repeatDaily && !isPreAlert) {
 
             if (reminderId > 0L) {
-
-                ReminderRepository(
-                    reminderDao =
-                        database.reminderDao(),
-
-                    scheduler =
-                        ReminderScheduler(context)
-                ).completeOneTimeReminder(
-                    reminderId
-                )
+                reminderRepo.completeOneTimeReminder(reminderId)
             }
 
             return

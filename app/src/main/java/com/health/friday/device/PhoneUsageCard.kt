@@ -5,13 +5,13 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -36,11 +36,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.health.friday.ui.theme.FridayBackground
 import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayBorder
 import com.health.friday.ui.theme.FridayCard
 import com.health.friday.ui.theme.FridayCyan
+import com.health.friday.ui.theme.FridayFrost
+import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayIce
 import com.health.friday.ui.theme.FridayMuted
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridaySky
 import com.health.friday.ui.theme.FridayText
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
@@ -161,8 +168,10 @@ fun PhoneUsageCard(
     }
 
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, FridayBorder, RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = FridayCard
         )
@@ -259,10 +268,10 @@ fun PhoneUsageCard(
                                     // Settings page not available on this device.
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = FridayCyan,
-                                contentColor = FridayBackground
+                                containerColor = FridayRoyalBlue,
+                                contentColor = FridayPureWhite
                             )
                         ) {
                             Text(
@@ -358,13 +367,15 @@ private fun UsageRing(
 ) {
 
     val ringColors = listOf(
-        FridayCyan,
+        FridayRoyalBlue,
         FridayBlue,
-        FridayCyan.copy(alpha = 0.72f),
-        FridayBlue.copy(alpha = 0.72f),
-        FridayCyan.copy(alpha = 0.48f),
-        FridayMuted.copy(alpha = 0.35f)
+        FridaySky,
+        FridayIce,
+        FridayGreen,
+        FridayFrost
     )
+
+    val mutedColor = FridayMuted
 
     Box(
         modifier = Modifier.size(190.dp),
@@ -388,7 +399,7 @@ private fun UsageRing(
             // Base ring
 
             drawArc(
-                color = FridayMuted.copy(alpha = 0.10f),
+                color = mutedColor.copy(alpha = 0.10f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -476,12 +487,12 @@ private fun UsageBreakdownRow(
 ) {
 
     val ringColors = listOf(
-        FridayCyan,
+        FridayRoyalBlue,
         FridayBlue,
-        FridayCyan.copy(alpha = 0.72f),
-        FridayBlue.copy(alpha = 0.72f),
-        FridayCyan.copy(alpha = 0.48f),
-        FridayMuted.copy(alpha = 0.35f)
+        FridaySky,
+        FridayIce,
+        FridayGreen,
+        FridayFrost
     )
 
     Row(

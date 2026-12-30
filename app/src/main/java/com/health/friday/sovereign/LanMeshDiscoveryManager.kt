@@ -44,11 +44,15 @@ class LanMeshDiscoveryManager(context: Context) {
     private val _discoveredNodes = MutableStateFlow<List<DiscoveredMeshNode>>(emptyList())
     val discoveredNodes: StateFlow<List<DiscoveredMeshNode>> = _discoveredNodes.asStateFlow()
 
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
     /**
      * Acquires a hardware Wi-Fi MulticastLock and starts mDNS discovery across the local subnet.
      */
     fun startMeshDiscovery() {
-        acquireMulticastLock()
+        runCatching { acquireMulticastLock() }
+        _isScanning.value = true
 
         for (type in MeshNodeType.entries) {
             if (activeListeners.containsKey(type)) continue
@@ -68,7 +72,8 @@ class LanMeshDiscoveryManager(context: Context) {
             runCatching { nsdManager.stopServiceDiscovery(listener) }
         }
         activeListeners.clear()
-        releaseMulticastLock()
+        _isScanning.value = false
+        runCatching { releaseMulticastLock() }
     }
 
     /**

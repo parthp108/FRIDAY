@@ -12,10 +12,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.health.friday.desktop.features.intelligence.WidgetIntelligenceState
 import com.health.friday.desktop.features.intelligence.WidgetMode
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.ui.components.WidgetContainer
 import com.health.friday.desktop.ui.components.reactiveGlow
 import com.health.friday.shared.models.DailySignalDto
@@ -28,8 +28,6 @@ fun IntelligentHealthWidget(
     modifier: Modifier = Modifier
 ) {
     WidgetContainer(title = "Health Intelligence", config = config, modifier = modifier) {
-
-        // AnimatedContent morphs the UI layout perfectly between states
         AnimatedContent(
             targetState = intelligence.mode,
             transitionSpec = {
@@ -37,40 +35,36 @@ fun IntelligentHealthWidget(
             },
             label = "health_widget_morph"
         ) { targetMode ->
-
             when (targetMode) {
                 WidgetMode.MINIMAL -> {
-                    // Just a tiny, pulsing glowing ring indicating normal status
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Favorite,
                             contentDescription = "Normal",
-                            tint = Color(0xFF00E5FF),
+                            tint = FridayBluePalette.SkyBlue,
                             modifier = Modifier.size(32.dp).reactiveGlow(isActive = true, shape = CircleShape)
                         )
                     }
                 }
                 WidgetMode.EXPANDED -> {
-                    // Standard text view
                     Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(
                             text = signals.sleepScore?.let { "Sleep Score: $it%" } ?: "Sleep: Synced live",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White
+                            color = FridayBluePalette.PureWhite
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = signals.waterIntakeMl?.let { "Hydration: $it ml" } ?: "Water: Goal 2,500 ml",
-                            color = Color.White.copy(alpha = 0.7f)
+                            color = FridayBluePalette.CloudWhiteBlue
                         )
                     }
                 }
                 WidgetMode.IMMERSIVE -> {
-                    // Critical Alert view - Deep Red colors, large typography
                     Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
                         Text(
-                            text = "⚠️ ${intelligence.overrideReason ?: "Anomaly Detected"}",
-                            color = Color(0xFFFF3B30),
+                            text = intelligence.overrideReason ?: "Attention Needed",
+                            color = FridayBluePalette.CloudWhiteBlue,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(16.dp))
@@ -78,17 +72,17 @@ fun IntelligentHealthWidget(
                             Text(
                                 text = signals.activeMinutes?.let { "$it mins Active" } ?: "Active Vitals",
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White
+                                color = FridayBluePalette.PureWhite
                             )
                             Text(
                                 text = signals.sleepScore?.let { "Sleep: $it%" } ?: "Synced",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = Color(0xFFFF9500)
+                                color = FridayBluePalette.IceBlue
                             )
                         }
                     }
                 }
-                WidgetMode.HIDDEN -> { /* Renders nothing */ }
+                WidgetMode.HIDDEN -> { }
             }
         }
     }

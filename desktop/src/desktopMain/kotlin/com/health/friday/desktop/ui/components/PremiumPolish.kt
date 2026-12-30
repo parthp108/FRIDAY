@@ -15,14 +15,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import com.health.friday.desktop.theme.FridayBluePalette
 
-// 1. The Tactile Hover Glow
 @OptIn(ExperimentalComposeUiApi::class)
-fun Modifier.hoverMicroGlow(glowColor: Color = Color(0x4D00E5FF)): Modifier = composed {
+fun Modifier.hoverMicroGlow(glowColor: Color = FridayBluePalette.GlowSky): Modifier = composed {
     var isHovered by remember { mutableStateOf(false) }
     val alpha by animateFloatAsState(
         targetValue = if (isHovered) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 300f)
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 260f)
     )
 
     this
@@ -40,7 +40,6 @@ fun Modifier.hoverMicroGlow(glowColor: Color = Color(0x4D00E5FF)): Modifier = co
         }
 }
 
-// 2. Premium Skeleton Shimmer (Replaces Loading Spinners)
 fun Modifier.shimmerSkeleton(): Modifier = composed {
     val transition = rememberInfiniteTransition()
     val translateAnim by transition.animateFloat(
@@ -54,15 +53,14 @@ fun Modifier.shimmerSkeleton(): Modifier = composed {
     this.drawWithCache {
         val shimmerBrush = Brush.linearGradient(
             colors = listOf(
-                Color(0x1AFFFFFF), // Base glass
-                Color(0x4DFFFFFF), // Bright sweeping highlight
-                Color(0x1AFFFFFF)
+                FridayBluePalette.EdgeSoft,
+                FridayBluePalette.EdgeBright,
+                FridayBluePalette.EdgeSoft
             ),
             start = Offset(translateAnim, translateAnim),
             end = Offset(translateAnim + 400f, translateAnim + 400f)
         )
         onDrawWithContent {
-            // Draws the sweep over the element
             drawRect(brush = shimmerBrush)
         }
     }

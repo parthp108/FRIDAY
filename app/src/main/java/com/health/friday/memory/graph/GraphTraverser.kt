@@ -44,7 +44,9 @@ class GraphTraverser(
             hop++
         }
 
-        Log.d(TAG, "Graph traversal from seeds $seedFactIds discovered ${relationMap.size} connected nodes")
+        runCatching {
+            Log.d(TAG, "Graph traversal from seeds $seedFactIds discovered ${relationMap.size} connected nodes")
+        }
         return relationMap
     }
 }

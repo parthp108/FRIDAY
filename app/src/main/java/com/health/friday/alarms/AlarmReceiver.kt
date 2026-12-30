@@ -12,17 +12,12 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.health.friday.FridayApplication
 import com.health.friday.R
 import com.health.friday.data.local.FridayDatabase
 import com.health.friday.proactive.ProactiveSleepGuardWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.util.Calendar
 
 class AlarmReceiver : BroadcastReceiver() {
 
@@ -58,56 +53,14 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     private fun handleSleepGuardAlarm(context: Context) {
-        val app = context.applicationContext as? FridayApplication
-        val container = app?.container
-
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                var isAlreadyAwake = false
-                val zoneId = ZoneId.systemDefault()
-                val today = LocalDate.now(zoneId)
-                val startOfDay = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
-                val targetWakeTime = LocalTime.of(7, 30)
-                val targetWakeEpoch = today.atTime(targetWakeTime).atZone(zoneId).toInstant().toEpochMilli()
-
-                if (container != null) {
-                    runCatching {
-                        val dayHealth = container.healthConnectRepository.getDayHealth(startOfDay)
-                        val sleepEnd = dayHealth?.sleepEndMillis
-                        if (sleepEnd != null && sleepEnd <= targetWakeEpoch) {
-                            isAlreadyAwake = true
-                        }
-                    }
-                }
-
-                if (isAlreadyAwake) {
-                    Log.i("AlarmReceiver", "User is already awake at 7:30 AM. Skipping wake alarm.")
-                } else {
-                    Log.i("AlarmReceiver", "User is NOT awake at 7:30 AM. Ringing wake alarm!")
-                    val title = "7:30 AM Wake Up Call - Time to get out of bed!"
-                    AlarmRingingService.startService(context, AlarmScheduler.SLEEP_GUARD_ALARM_ID, title, true)
-
-                    val alarmActivityIntent = Intent(context, AlarmActivity::class.java).apply {
-                        putExtra(AlarmScheduler.EXTRA_ALARM_ID, AlarmScheduler.SLEEP_GUARD_ALARM_ID)
-                        putExtra(AlarmScheduler.EXTRA_TITLE, title)
-                        putExtra(AlarmScheduler.EXTRA_REPEAT_DAILY, true)
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        )
-                    }
-
-                    try {
-                        context.startActivity(alarmActivityIntent)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-
-                // Reschedule for next day 7:30 AM
-                ProactiveSleepGuardWorker.scheduleExactAlarm(context)
+                ProactiveSleepGuardWorker.evaluateAndTriggerIfNeeded(context.applicationContext)
+                // Always keep tomorrow's wake guard aligned with Settings
+                ProactiveSleepGuardWorker.scheduleExactAlarm(context.applicationContext)
+            } catch (e: Exception) {
+                Log.e("AlarmReceiver", "Sleep guard evaluation failed", e)
             } finally {
                 pendingResult.finish()
             }
@@ -120,28 +73,30 @@ class AlarmReceiver : BroadcastReceiver() {
         title: String,
         repeatDaily: Boolean
     ) {
-        // Reschedule daily alarm
-        if (repeatDaily) {
-            val scheduler = AlarmScheduler(context)
-            val nextTrigger = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, 1)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
+        val appContext = context.applicationContext
 
-            scheduler.scheduleAlarm(
-                alarmId = alarmId,
-                title = title,
-                triggerAtMillis = nextTrigger,
-                repeatDaily = true
-            )
+        if (repeatDaily) {
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val repo = AlarmRepository(
+                        FridayDatabase.getDatabase(appContext).alarmDao(),
+                        AlarmScheduler(appContext)
+                    )
+                    repo.rescheduleDailyFromStoredTime(alarmId, title)
+                } catch (e: Exception) {
+                    Log.e("AlarmReceiver", "Failed to reschedule daily alarm $alarmId", e)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
         }
 
         // 1. Start ongoing Foreground Service (plays looping sound & holds ongoing notification)
-        AlarmRingingService.startService(context, alarmId, title, repeatDaily)
+        AlarmRingingService.startService(appContext, alarmId, title, repeatDaily)
 
         // 2. Launch full-screen AlarmActivity directly
-        val alarmActivityIntent = Intent(context, AlarmActivity::class.java).apply {
+        val alarmActivityIntent = Intent(appContext, AlarmActivity::class.java).apply {
             putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmScheduler.EXTRA_TITLE, title)
             putExtra(AlarmScheduler.EXTRA_REPEAT_DAILY, repeatDaily)
@@ -153,20 +108,24 @@ class AlarmReceiver : BroadcastReceiver() {
         }
 
         try {
-            context.startActivity(alarmActivityIntent)
+            appContext.startActivity(alarmActivityIntent)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("AlarmReceiver", "Direct AlarmActivity start blocked; showing notification", e)
+            showAlarmNotification(appContext, alarmId, title, repeatDaily)
         }
     }
 
     private fun handleDismiss(context: Context, alarmId: Long, repeatDaily: Boolean) {
-        AlarmRingingService.stopService(context)
+        val appContext = context.applicationContext
+        AlarmRingingService.stopService(appContext)
+        cancelAlarmNotification(appContext, alarmId)
+        AlarmScheduler(appContext).cancelSnooze(alarmId)
 
         // Broadcast to finish AlarmActivity if active
-        context.sendBroadcast(Intent(AlarmActivity.ACTION_FINISH_ALARM))
+        appContext.sendBroadcast(Intent(AlarmActivity.ACTION_FINISH_ALARM))
 
-        if (!repeatDaily) {
-            val database = FridayDatabase.getDatabase(context.applicationContext)
+        if (!repeatDaily && alarmId != AlarmScheduler.SLEEP_GUARD_ALARM_ID) {
+            val database = FridayDatabase.getDatabase(appContext)
             CoroutineScope(Dispatchers.IO).launch {
                 database.alarmDao().disable(alarmId)
             }
@@ -174,22 +133,24 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     private fun handleSnooze(context: Context, alarmId: Long, title: String, repeatDaily: Boolean) {
-        AlarmRingingService.stopService(context)
+        val appContext = context.applicationContext
+        AlarmRingingService.stopService(appContext)
+        cancelAlarmNotification(appContext, alarmId)
 
         // Broadcast to finish AlarmActivity if active
-        context.sendBroadcast(Intent(AlarmActivity.ACTION_FINISH_ALARM))
+        appContext.sendBroadcast(Intent(AlarmActivity.ACTION_FINISH_ALARM))
 
-        val scheduler = AlarmScheduler(context.applicationContext)
+        val scheduler = AlarmScheduler(appContext)
         scheduler.scheduleAlarm(
             alarmId = alarmId,
             title = title,
             triggerAtMillis = System.currentTimeMillis() + (10 * 60 * 1000L), // 10 minutes
             repeatDaily = false,
-            requestCode = alarmId.toInt() + 1_000_000
+            requestCode = alarmId.toInt() + AlarmScheduler.SNOOZE_REQUEST_CODE_OFFSET
         )
 
-        if (!repeatDaily) {
-            val database = FridayDatabase.getDatabase(context.applicationContext)
+        if (!repeatDaily && alarmId != AlarmScheduler.SLEEP_GUARD_ALARM_ID) {
+            val database = FridayDatabase.getDatabase(appContext)
             CoroutineScope(Dispatchers.IO).launch {
                 database.alarmDao().disable(alarmId)
             }

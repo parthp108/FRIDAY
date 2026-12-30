@@ -14,23 +14,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.theme.FridayTheme
-
-// ─────────────────────────────────────────────────────────────
-//  REACTIVE GLOWING BORDER — updated for Phase 1 token system
-//
-//  CHANGED:
-//    Before: hardcoded Color(0xFF00E5FF), Color(0x33FFFFFF),
-//            Color(0xFF7C2D12), tween(3000)
-//    After:  all values from FridayTheme tokens
-//
-//  New: `state` parameter replaces the binary `isActive` bool.
-//  Supports 4 distinct glow states matching FridayColors:
-//    Active  → cyan  (telemetry streaming)
-//    Alert   → amber (warning / nudge fired)
-//    Ai      → violet (inference running)
-//    Idle    → dim white (connected but no data)
-// ─────────────────────────────────────────────────────────────
 
 enum class GlowState { Active, Alert, Ai, Idle }
 
@@ -42,7 +27,6 @@ fun Modifier.reactiveGlow(
     val motion = FridayTheme.motion
     val glow   = FridayTheme.glow
 
-    // Continuous rotation — speed from token
     val infiniteTransition = rememberInfiniteTransition(label = "glow_rotation")
     val rotation by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -54,11 +38,10 @@ fun Modifier.reactiveGlow(
         label = "rotation_anim",
     )
 
-    // Resolve the two gradient colors from semantic tokens
     val (leadColor, trailColor) = when (state) {
-        GlowState.Active -> colors.accent      to colors.accentMuted
-        GlowState.Alert  -> colors.statusWarning to Color.Transparent
-        GlowState.Ai     -> colors.statusAi    to Color.Transparent
+        GlowState.Active -> FridayBluePalette.SkyBlue to FridayBluePalette.RoyalBlue.copy(alpha = 0.35f)
+        GlowState.Alert  -> FridayBluePalette.CloudWhiteBlue to Color.Transparent
+        GlowState.Ai     -> FridayBluePalette.IceBlue to FridayBluePalette.AzureBlue.copy(alpha = 0.35f)
         GlowState.Idle   -> colors.glassEdgeSoft to Color.Transparent
     }
 
@@ -92,12 +75,6 @@ fun Modifier.reactiveGlow(
             }
         }
 }
-
-// ─────────────────────────────────────────────────────────────
-//  BACKWARD-COMPAT OVERLOAD
-//  Old callers that pass `isActive: Boolean` still compile.
-//  Migrate to GlowState when convenient.
-// ─────────────────────────────────────────────────────────────
 
 fun Modifier.reactiveGlow(
     isActive: Boolean,

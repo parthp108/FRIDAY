@@ -29,6 +29,8 @@ internal interface LocalCloudMasterKeyVault {
     fun readLegacyPassphrase(): CharArray?
 }
 
+internal class ForeignSyncKeyException(message: String) : IllegalStateException(message)
+
 class AndroidCloudSyncSecurity internal constructor(
     private val vault: LocalCloudMasterKeyVault
 ) {
@@ -36,11 +38,11 @@ class AndroidCloudSyncSecurity internal constructor(
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    fun hasLocalMasterKey(): Boolean {
+    fun hasLocalMasterKey(): Boolean = runCatching {
         val stored = vault.readMasterKey() ?: return false
         stored.bytes.fill(0)
-        return true
-    }
+        true
+    }.getOrDefault(false)
 
     fun createRecoveryEnvelope(passphrase: CharArray, createdAtMs: Long = System.currentTimeMillis()): CloudSyncKeyEnvelope {
         validatePassphrase(passphrase)
@@ -136,7 +138,11 @@ class AndroidCloudSyncSecurity internal constructor(
     private fun decryptV2(payload: EncryptedSyncPayload): ByteArray {
         val master = vault.readMasterKey() ?: error("No local FRIDAY master key.")
         try {
-            require(master.keyId == payload.keyId) { "This batch belongs to a different FRIDAY master key" }
+            if (master.keyId != payload.keyId) {
+                throw ForeignSyncKeyException(
+                    "This batch belongs to a different FRIDAY master key (remote=${payload.keyId}, local=${master.keyId})"
+                )
+            }
             val iv = decodeBase64(payload.ivBase64, "IV")
             val ciphertext = decodeBase64(payload.ciphertextBase64, "ciphertext")
             require(iv.size == GCM_IV_BYTES) { "Invalid AES-GCM IV length" }

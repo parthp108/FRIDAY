@@ -1,28 +1,13 @@
 package com.health.friday.desktop.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-
-// ─────────────────────────────────────────────────────────────
-//  FRIDAY THEME  — the single entry point for the design system
-//
-//  REPLACES: the old Theme.kt that wrapped MaterialTheme directly.
-//
-//  Usage:
-//    FridayTheme {
-//        // your composables here
-//    }
-//
-//  Access tokens anywhere in the tree:
-//    FridayTheme.colors.accent
-//    FridayTheme.motion.springSnappy
-//    FridayTheme.shapes.shapeLg
-//    FridayTheme.spacing.lg
-//    FridayTheme.glow.border
-// ─────────────────────────────────────────────────────────────
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun FridayTheme(
@@ -33,17 +18,30 @@ fun FridayTheme(
     glow:    FridayGlow    = FridayDefaultGlow,
     content: @Composable () -> Unit,
 ) {
-    // Bridge to Material3 so existing Material composables still work
     val m3Colors = darkColorScheme(
-        primary         = colors.accent,
-        onPrimary       = colors.onAccent,
-        background      = colors.bgPrimary,
-        surface         = colors.bgElevated2,
-        onSurface       = colors.textPrimary,
-        onSurfaceVariant= colors.textSecondary,
-        error           = colors.statusError,
-        onError         = colors.textOnAccent,
-        outline         = colors.glassEdgeSoft,
+        primary          = FridayBluePalette.RoyalBlue,
+        onPrimary        = FridayBluePalette.PureWhite,
+        primaryContainer = FridayBluePalette.BgElevated3,
+        onPrimaryContainer = FridayBluePalette.CloudWhiteBlue,
+        secondary        = colors.accent,
+        onSecondary      = FridayBluePalette.PureWhite,
+        background       = colors.bgPrimary,
+        onBackground     = colors.textPrimary,
+        surface          = colors.bgElevated1,
+        onSurface        = colors.textPrimary,
+        surfaceVariant   = colors.bgElevated2,
+        onSurfaceVariant = colors.textSecondary,
+        error            = colors.statusError,
+        onError          = FridayBluePalette.BgRoot,
+        outline          = colors.glassEdgeSoft,
+    )
+
+    val m3Shapes = Shapes(
+        extraSmall = RoundedCornerShape(10.dp),
+        small      = shapes.shapeSm,
+        medium     = shapes.shapeMd,
+        large      = shapes.shapeLg,
+        extraLarge = shapes.shapeXl,
     )
 
     CompositionLocalProvider(
@@ -55,16 +53,11 @@ fun FridayTheme(
     ) {
         MaterialTheme(
             colorScheme = m3Colors,
+            shapes      = m3Shapes,
             content     = content,
         )
     }
 }
-
-// ─────────────────────────────────────────────────────────────
-//  STATIC ACCESSOR OBJECT
-//  Mirrors how MaterialTheme works — read tokens without
-//  needing to pass them down as parameters.
-// ─────────────────────────────────────────────────────────────
 
 object FridayTheme {
     val colors: FridayColors

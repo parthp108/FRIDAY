@@ -98,6 +98,16 @@ internal class DpapiFileStore(
         Files.deleteIfExists(path)
     }
 
+    fun backupCorrupt(timestampMs: Long = System.currentTimeMillis()): Path? {
+        if (!Files.exists(path)) return null
+        val parent = path.parent ?: return null
+        val backup = parent.resolve("${path.fileName}.corrupt-$timestampMs")
+        return runCatching {
+            Files.move(path, backup, StandardCopyOption.REPLACE_EXISTING)
+            backup
+        }.getOrNull()
+    }
+
     companion object {
         fun appDataFile(fileName: String): Path {
             require(fileName.isNotBlank() && !fileName.contains('/') && !fileName.contains('\\'))

@@ -4,6 +4,7 @@ package com.health.friday.nutrition
 import com.health.friday.actions.ActionInverse
 import com.health.friday.actions.ActionRecorder
 import com.health.friday.ai.AiTool
+import com.health.friday.ai.AiToolOutcome
 import com.health.friday.ai.AiToolParameter
 import com.health.friday.util.DateParser
 import com.health.friday.util.DayRange
@@ -17,8 +18,17 @@ private const val DATE_HELP =
 
 class LogWaterTool(
     private val waterRepository: WaterRepository,
-    private val actionRecorder: ActionRecorder
+    private val actionRecorder: ActionRecorder,
+    private val clockMs: () -> Long = System::currentTimeMillis
 ) : AiTool {
+
+    private data class CachedResult(
+        val timestampMs: Long,
+        val outcome: AiToolOutcome.Success
+    )
+
+    private val recentByIdempotencyKey = LinkedHashMap<String, CachedResult>()
+    private val recentByFingerprint = LinkedHashMap<String, CachedResult>()
 
     override val name = "log_water"
 
@@ -40,13 +50,26 @@ class LogWaterTool(
 
     override suspend fun execute(
         arguments: Map<String, String>
-    ): String {
+    ): String = executeTyped(arguments).message
+
+    override suspend fun executeTyped(
+        arguments: Map<String, String>
+    ): AiToolOutcome {
+        val idempotencyKey = arguments["idempotency_key"]?.trim()?.takeIf { it.isNotEmpty() }
+        if (idempotencyKey != null) {
+            recentByIdempotencyKey[idempotencyKey]?.let { cached ->
+                return cached.outcome.copy(
+                    data = cached.outcome.data + ("idempotentReplay" to "true")
+                )
+            }
+        }
+
         val rawStr = (arguments["amount_ml"] ?: arguments["ml"] ?: arguments["amount"])?.trim().orEmpty()
         val digitsOnly = rawStr.filter { it.isDigit() || it == '.' }
         val amountMl = digitsOnly.toDoubleOrNull()?.roundToInt()
 
         if (amountMl == null || amountMl < 1 || amountMl > 5000) {
-            return "Nothing logged. I need a water amount between 1 and 5000 ml."
+            return AiToolOutcome.Failure("Nothing logged. I need a water amount between 1 and 5000 ml.")
         }
 
         val dateArg =
@@ -54,14 +77,25 @@ class LogWaterTool(
 
         val dayStart =
             DateParser.parseDayStart(dateArg)
-                ?: return "Nothing logged. I didn't understand the date " +
-                        "\"$dateArg\", or it is in the future. $DATE_HELP"
+                ?: return AiToolOutcome.Failure(
+                    "Nothing logged. I didn't understand the date \"$dateArg\", or it is in the future. $DATE_HELP"
+                )
+
+        val nowMs = clockMs()
+        val fingerprint = "$amountMl|$dayStart"
+        recentByFingerprint[fingerprint]?.let { cached ->
+            if (nowMs - cached.timestampMs <= RETRY_DEDUP_WINDOW_MS) {
+                return cached.outcome.copy(
+                    data = cached.outcome.data + ("idempotentReplay" to "true")
+                )
+            }
+        }
 
         val isToday =
             dayStart == DayRange.today().first
 
-        if (isToday) {
-            val waterId = waterRepository.addWater(amountMl)
+        val outcome = if (isToday) {
+            val waterId = waterRepository.addWater(amountMl, timestamp = nowMs)
 
             actionRecorder.setInverse(
                 summary = "Logged $amountMl ml of water",
@@ -72,26 +106,48 @@ class LogWaterTool(
             val total =
                 waterRepository.getTodayTotalMl()
 
-            return "Logged $amountMl ml of water. " +
-                    "Today so far: $total of ${NutritionGoals.WATER_ML} ml."
+            AiToolOutcome.Success(
+                message = "Logged $amountMl ml of water. Today so far: $total of ${NutritionGoals.WATER_ML} ml.",
+                data = mapOf("waterId" to waterId.toString(), "amountMl" to amountMl.toString())
+            )
+        } else {
+            val pastWaterId = waterRepository.addWater(
+                amountMl = amountMl,
+                timestamp = DateParser.timestampOnDay(dayStart, 12)
+            )
+
+            actionRecorder.setInverse(
+                summary = "Logged $amountMl ml of water for a past day",
+                inverseTool = ActionInverse.DELETE_WATER,
+                inversePayloadJson = ActionInverse.waterPayload(pastWaterId)
+            )
+
+            val dayFormat =
+                SimpleDateFormat("EEE dd MMM", Locale.getDefault())
+
+            AiToolOutcome.Success(
+                message = "Logged $amountMl ml of water for ${dayFormat.format(Date(dayStart))}.",
+                data = mapOf("waterId" to pastWaterId.toString(), "amountMl" to amountMl.toString())
+            )
         }
 
-        val pastWaterId = waterRepository.addWater(
-            amountMl = amountMl,
-            timestamp = DateParser.timestampOnDay(dayStart, 12)
-        )
+        if (idempotencyKey != null) {
+            if (recentByIdempotencyKey.size >= MAX_CACHE_ENTRIES) {
+                recentByIdempotencyKey.remove(recentByIdempotencyKey.keys.first())
+            }
+            recentByIdempotencyKey[idempotencyKey] = CachedResult(nowMs, outcome)
+        }
+        if (recentByFingerprint.size >= MAX_CACHE_ENTRIES) {
+            recentByFingerprint.remove(recentByFingerprint.keys.first())
+        }
+        recentByFingerprint[fingerprint] = CachedResult(nowMs, outcome)
 
-        actionRecorder.setInverse(
-            summary = "Logged $amountMl ml of water for a past day",
-            inverseTool = ActionInverse.DELETE_WATER,
-            inversePayloadJson = ActionInverse.waterPayload(pastWaterId)
-        )
+        return outcome
+    }
 
-        val dayFormat =
-            SimpleDateFormat("EEE dd MMM", Locale.getDefault())
-
-        return "Logged $amountMl ml of water for " +
-                "${dayFormat.format(Date(dayStart))}."
+    private companion object {
+        const val RETRY_DEDUP_WINDOW_MS = 5_000L
+        const val MAX_CACHE_ENTRIES = 64
     }
 }
 

@@ -14,6 +14,7 @@ class SpotifyAiToolTest {
 
     private val fakeContext: Context = object : ContextWrapper(null) {
         override fun getApplicationContext(): Context = this
+        override fun getSharedPreferences(name: String?, mode: Int) = null
     }
     private val fakeAuth = SpotifyAuth(fakeContext)
     private val fakeApiClient = SpotifyWebApiClient(fakeContext, fakeAuth)
@@ -40,5 +41,15 @@ class SpotifyAiToolTest {
     fun missingQuery_asksWhatToPlay() = runBlocking {
         val result = tool.execute(emptyMap())
         assertTrue(result.contains("What should I play"))
+    }
+
+    @Test
+    fun playbackControlsRequireSpotifyConnection() = runBlocking {
+        val toolNoAuth = SpotifyAiTool(fakeContext, spotifyAuth = null, apiClient = fakeApiClient, ttsEngine = fakeTtsEngine)
+        val pauseResult = toolNoAuth.execute(mapOf("query" to "pause", "action" to "pause"))
+        assertTrue(pauseResult.contains("Connect your Spotify account"))
+
+        val nextResult = toolNoAuth.execute(mapOf("query" to "next"))
+        assertTrue(nextResult.contains("Connect your Spotify account"))
     }
 }

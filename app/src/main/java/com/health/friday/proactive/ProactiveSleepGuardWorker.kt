@@ -1,6 +1,8 @@
 package com.health.friday.proactive
 
 import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -9,9 +11,13 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.health.friday.FridayApplication
+import com.health.friday.alarms.AlarmActivity
 import com.health.friday.alarms.AlarmReceiver
 import com.health.friday.alarms.AlarmRingingService
 import com.health.friday.alarms.AlarmScheduler
+import com.health.friday.alarms.AutonomousWakeEngine
+import com.health.friday.alarms.WakeGuardDecision
+import com.health.friday.settings.SettingsRepository
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -24,85 +30,127 @@ class ProactiveSleepGuardWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val app = context.applicationContext as? FridayApplication ?: return Result.success()
-        val container = app.container
-
-        if (!container.nudgePolicy.canNudge(NUDGE_TYPE)) {
-            return Result.success()
-        }
-
-        val now = LocalTime.now()
-        // Target wake time: 7:30 AM
-        val targetWakeTime = LocalTime.of(7, 30)
-
-        // Only check during morning window (7:30 AM to 8:30 AM)
-        if (now.isBefore(targetWakeTime) || now.isAfter(LocalTime.of(8, 30))) {
-            return Result.success()
-        }
-
-        val zoneId = ZoneId.systemDefault()
-        val today = LocalDate.now()
-        val startOfDay = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
-
         runCatching {
-            val dayHealth = container.healthConnectRepository.getDayHealth(startOfDay)
-            val sleepEnd = dayHealth?.sleepEndMillis
-
-            val targetWakeEpoch = today.atTime(targetWakeTime).atZone(zoneId).toInstant().toEpochMilli()
-
-            // If sleep end-time is unlogged or recorded wake-up is past target wake time
-            val needsWakeAlert = sleepEnd == null || sleepEnd > targetWakeEpoch
-
-            if (needsWakeAlert) {
-                val nudgeId = container.nudgePolicy.recordNudge(NUDGE_TYPE)
-                Log.i("SleepGuardWorker", "Triggering 7:30 AM Wake Guard Alert & Ringing Alarm")
-
-                // Start Alarm Ringing Service (looping sound + ongoing notification)
-                AlarmRingingService.startService(
-                    context,
-                    AlarmScheduler.SLEEP_GUARD_ALARM_ID,
-                    "7:30 AM Wake Up Call - Time to get out of bed!",
-                    true
-                )
-
-                // Post full screen notification and launch activity over lockscreen
-                AlarmReceiver.showAlarmNotification(
-                    context,
-                    AlarmScheduler.SLEEP_GUARD_ALARM_ID,
-                    "7:30 AM Wake Up Call - Time to get out of bed!",
-                    true
-                )
-
-                ProactiveVoiceActivity.launch(
-                    context = context,
-                    message = "Hey boss, it's 7:30 AM! Time to wake up and start your day!",
-                    nudgeType = NUDGE_TYPE,
-                    nudgeId = nudgeId
-                )
-            }
+            evaluateAndTriggerIfNeeded(context.applicationContext)
         }
-
         return Result.success()
     }
 
     companion object {
         const val UNIQUE_WORK_NAME = "friday_proactive_sleep_guard"
         const val NUDGE_TYPE = "sleep_guard_alert"
+        private const val TAG = "SleepGuardWorker"
+
+        suspend fun evaluateAndTriggerIfNeeded(context: Context): WakeGuardDecision {
+            val app = context.applicationContext as? FridayApplication
+                ?: return WakeGuardDecision.Skip("Application container unavailable")
+            val container = app.container
+            val settings = container.settingsRepository
+
+            val nowMillis = System.currentTimeMillis()
+            val zoneId = ZoneId.systemDefault()
+            val today = LocalDate.now(zoneId)
+            val startOfDay = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+            val alreadyTriggeredToday = container.nudgePolicy.hasNudgedToday(NUDGE_TYPE)
+            val dayHealth = runCatching { container.healthConnectRepository.getDayHealth(startOfDay) }.getOrNull()
+
+            val phoneUsageMillis = runCatching {
+                if (container.usageRepository.hasAccess()) {
+                    container.usageRepository.getTodayUsage().totalMillis
+                } else {
+                    0L
+                }
+            }.getOrDefault(0L)
+
+            val isScreenOnNow = runCatching {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                pm?.isInteractive == true
+            }.getOrDefault(false)
+
+            val existingAlarms = runCatching { container.alarmRepository.getAlarmsNow() }.getOrDefault(emptyList())
+
+            val decision = AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = nowMillis,
+                targetHour = settings.getSleepGuardHour(),
+                targetMinute = settings.getSleepGuardMinute(),
+                sleepGuardEnabled = settings.isSleepGuardEnabled(),
+                sleepEndMillis = dayHealth?.sleepEndMillis,
+                steps = dayHealth?.steps,
+                phoneUsageMillisToday = phoneUsageMillis,
+                isScreenOnNow = isScreenOnNow,
+                existingAlarms = existingAlarms,
+                alreadyTriggeredToday = alreadyTriggeredToday,
+                zoneId = zoneId
+            )
+
+            when (decision) {
+                is WakeGuardDecision.Skip -> {
+                    Log.i(TAG, "Skipping Smart Wake Guard: ${decision.reason}")
+                }
+                is WakeGuardDecision.Trigger -> {
+                    container.nudgePolicy.recordNudge(NUDGE_TYPE)
+                    Log.i(TAG, "Triggering Smart Wake Guard: ${decision.title}")
+
+                    AlarmRingingService.startService(
+                        context,
+                        AlarmScheduler.SLEEP_GUARD_ALARM_ID,
+                        decision.title,
+                        true
+                    )
+
+                    val alarmActivityIntent = Intent(context, AlarmActivity::class.java).apply {
+                        putExtra(AlarmScheduler.EXTRA_ALARM_ID, AlarmScheduler.SLEEP_GUARD_ALARM_ID)
+                        putExtra(AlarmScheduler.EXTRA_TITLE, decision.title)
+                        putExtra(AlarmScheduler.EXTRA_REPEAT_DAILY, true)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                    }
+
+                    try {
+                        context.startActivity(alarmActivityIntent)
+                    } catch (_: Exception) {
+                        AlarmReceiver.showAlarmNotification(
+                            context,
+                            AlarmScheduler.SLEEP_GUARD_ALARM_ID,
+                            decision.title,
+                            true
+                        )
+                    }
+                }
+            }
+
+            return decision
+        }
 
         fun scheduleExactAlarm(context: Context) {
+            val appContext = context.applicationContext
+            val settings = SettingsRepository(appContext)
+            val scheduler = AlarmScheduler(appContext)
+
+            if (!settings.isSleepGuardEnabled()) {
+                scheduler.cancelSleepGuardAlarm()
+                Log.i(TAG, "Smart Wake Guard disabled; cancelled exact alarm")
+                return
+            }
+
+            val hour = settings.getSleepGuardHour()
+            val minute = settings.getSleepGuardMinute()
             val zone = ZoneId.systemDefault()
-            var targetTime = ZonedDateTime.of(LocalDate.now(zone), LocalTime.of(7, 30), zone)
+            var targetTime = ZonedDateTime.of(LocalDate.now(zone), LocalTime.of(hour, minute), zone)
             if (targetTime.toInstant().toEpochMilli() <= System.currentTimeMillis()) {
                 targetTime = targetTime.plusDays(1)
             }
-            val scheduler = AlarmScheduler(context)
             scheduler.scheduleAlarm(
                 alarmId = AlarmScheduler.SLEEP_GUARD_ALARM_ID,
-                title = "7:30 AM Wake Up Call",
+                title = "Smart Morning Wake Guard",
                 triggerAtMillis = targetTime.toInstant().toEpochMilli(),
                 repeatDaily = true
             )
-            Log.i("SleepGuardWorker", "Scheduled exact 7:30 AM wake guard alarm for $targetTime")
+            Log.i(TAG, "Scheduled exact Smart Wake Guard alarm for $targetTime")
         }
 
         fun runNow(context: Context) {
@@ -113,10 +161,10 @@ class ProactiveSleepGuardWorker(
         }
 
         fun schedule(context: Context) {
-            // 1. Schedule Exact Alarm via AlarmManager for guaranteed 7:30 AM trigger
+            // 1. Schedule exact alarm for the user-configured wake time (or cancel if disabled)
             scheduleExactAlarm(context)
 
-            // 2. Schedule Periodic WorkManager task as a fallback
+            // 2. Schedule periodic fallback worker using the same smart wake guard evaluator
             val request = PeriodicWorkRequestBuilder<ProactiveSleepGuardWorker>(1, TimeUnit.HOURS)
                 .build()
 

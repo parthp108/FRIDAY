@@ -81,6 +81,11 @@ class NudgePolicy(
         return elapsed >= requiredCooldownMs
     }
 
+    suspend fun hasNudgedToday(type: String): Boolean {
+        val todayStart = DayRange.today().first
+        return dao.getNudgesSince(todayStart).any { it.type == type }
+    }
+
     /** Records that a nudge was sent. Returns the new nudge id (put it in the notification intents). */
     suspend fun recordNudge(type: String): Long {
         return dao.insertNudge(

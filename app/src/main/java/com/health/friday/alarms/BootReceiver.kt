@@ -73,6 +73,8 @@ class BootReceiver : BroadcastReceiver() {
                 repeatDaily = alarm.repeatDaily
             )
         }
+
+        com.health.friday.proactive.ProactiveSleepGuardWorker.scheduleExactAlarm(context)
     }
 
     private suspend fun restoreReminders(context: Context) {

@@ -12,13 +12,16 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.health.friday.data.local.FridayDatabase
+import com.health.friday.settings.SettingsRepository
 import com.health.friday.ui.theme.FRIDAYTheme
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -76,18 +79,33 @@ class AlarmActivity : ComponentActivity() {
             registerReceiver(finishReceiver, IntentFilter(ACTION_FINISH_ALARM))
         }
 
-        // Handle daily repeat rescheduling when triggered
-        if (alarmId != -1L && repeatDaily) {
-            rescheduleDailyAlarm()
-        }
-
         // Start foreground service (handles ongoing notification and looping sound)
         if (alarmId != -1L) {
             AlarmRingingService.startService(this, alarmId, alarmTitle, repeatDaily)
         }
 
+        val isDark = SettingsRepository(this).isDarkModeEnabled()
+        enableEdgeToEdge(
+            statusBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            },
+            navigationBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            }
+        )
+
         setContent {
-            FRIDAYTheme(darkTheme = true, dynamicColor = false) {
+            FRIDAYTheme(darkTheme = isDark, dynamicColor = false) {
                 AlarmScreen(
                     alarmTitle = alarmTitle,
                     onDismiss = { dismissAlarm() },
@@ -112,22 +130,6 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
-    private fun rescheduleDailyAlarm() {
-        val scheduler = AlarmScheduler(applicationContext)
-        val nextTrigger = Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, 1)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-
-        scheduler.scheduleAlarm(
-            alarmId = alarmId,
-            title = alarmTitle,
-            triggerAtMillis = nextTrigger,
-            repeatDaily = true
-        )
-    }
-
     private fun startAlarmSound() {
         if (alarmId != -1L) {
             AlarmRingingService.startService(this, alarmId, alarmTitle, repeatDaily)
@@ -140,8 +142,12 @@ class AlarmActivity : ComponentActivity() {
 
     private fun dismissAlarm() {
         stopAlarmSound()
+        if (alarmId != -1L) {
+            AlarmReceiver.cancelAlarmNotification(this, alarmId)
+            AlarmScheduler(applicationContext).cancelSnooze(alarmId)
+        }
 
-        if (alarmId != -1L && !repeatDaily) {
+        if (alarmId != -1L && !repeatDaily && alarmId != AlarmScheduler.SLEEP_GUARD_ALARM_ID) {
             val database = FridayDatabase.getDatabase(applicationContext)
             lifecycleScope.launch {
                 database.alarmDao().disable(alarmId)
@@ -154,6 +160,9 @@ class AlarmActivity : ComponentActivity() {
 
     private fun snoozeAlarm() {
         stopAlarmSound()
+        if (alarmId != -1L) {
+            AlarmReceiver.cancelAlarmNotification(this, alarmId)
+        }
 
         if (alarmId == -1L) {
             finish()
@@ -166,10 +175,10 @@ class AlarmActivity : ComponentActivity() {
             title = alarmTitle,
             triggerAtMillis = System.currentTimeMillis() + (10 * 60 * 1000L), // 10 minutes
             repeatDaily = false,
-            requestCode = alarmId.toInt() + 1_000_000
+            requestCode = alarmId.toInt() + AlarmScheduler.SNOOZE_REQUEST_CODE_OFFSET
         )
 
-        if (!repeatDaily) {
+        if (!repeatDaily && alarmId != AlarmScheduler.SLEEP_GUARD_ALARM_ID) {
             val database = FridayDatabase.getDatabase(applicationContext)
             lifecycleScope.launch {
                 database.alarmDao().disable(alarmId)

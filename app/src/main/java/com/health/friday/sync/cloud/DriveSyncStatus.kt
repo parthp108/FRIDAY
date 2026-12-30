@@ -53,6 +53,14 @@ class DriveSyncStatusRepository(context: Context) {
             .apply()
     }
 
+    fun setAccountEmail(accountEmail: String) {
+        val clean = accountEmail.trim()
+        if (clean.isBlank()) return
+        val newStatus = _status.value.copy(accountEmail = clean)
+        _status.value = newStatus
+        prefs.edit().putString("account_email", clean).apply()
+    }
+
     fun clearAuthRequired() {
         if (_status.value.state == DriveSyncState.AUTH_REQUIRED) {
             updateStatus(DriveSyncState.IDLE)

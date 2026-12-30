@@ -1,28 +1,24 @@
 package com.health.friday.agentic.react
 
-import android.graphics.Bitmap
 import android.util.Log
 import com.health.friday.agentic.ghost.GhostFingerExecutor
 import com.health.friday.agentic.ghost.GuiActionCommand
 import com.health.friday.agentic.ghost.GuiActionType
+import com.health.friday.ai.AiClient
+import com.health.friday.ai.AiContext
+import com.health.friday.ai.AiMessage
 import com.health.friday.os.bridge.FridayAccessibilityService
 import com.health.friday.data.local.ActionLogDao
 import com.health.friday.data.local.ActionLogEntity
-import com.health.friday.inference.NpuInferenceEngine
 import com.health.friday.vision.grounding.GroundedScreenState
 import com.health.friday.vision.grounding.HybridScreenGrounder
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
-import kotlin.coroutines.resume
 
 class SelfCorrectingReActOrchestrator(
     private val accessibilityService: FridayAccessibilityService,
     private val screenGrounder: HybridScreenGrounder,
-    private val npuEngine: NpuInferenceEngine,
+    private val aiClient: AiClient,
     private val actionLogDao: ActionLogDao,
     private val ghostFinger: GhostFingerExecutor = GhostFingerExecutor(accessibilityService),
     private val hitlOverlay: AccessibilityHitlOverlay = AccessibilityHitlOverlay(accessibilityService)
@@ -66,10 +62,9 @@ class SelfCorrectingReActOrchestrator(
                 .filter { it.structuralHash == currentStructHash }
                 .map { "${it.action}(id=${it.targetElementId})" }
 
-            val proposedCommand = queryNpuForReActStep(
+            val proposedCommand = queryLlmForReActStep(
                 trustedUserGoal = trustedUserGoal,
                 sanitizedScreenTable = sanitizedTable,
-                annotatedBitmap = currentState.annotatedSomBitmap,
                 trajectory = trajectory,
                 maskedActions = maskedForCurrentState,
                 reflectionCritique = activeReflectionCritique
@@ -173,14 +168,13 @@ class SelfCorrectingReActOrchestrator(
         return "Reached maximum ReAct horizon ($maxSteps steps) for goal: $trustedUserGoal"
     }
 
-    private suspend fun queryNpuForReActStep(
+    private suspend fun queryLlmForReActStep(
         trustedUserGoal: String,
         sanitizedScreenTable: String,
-        annotatedBitmap: Bitmap?,
         trajectory: List<ReActStepRecord>,
         maskedActions: List<String>,
         reflectionCritique: String?
-    ): GuiActionCommand = suspendCancellableCoroutine { cont ->
+    ): GuiActionCommand {
 
         val historyText = if (trajectory.isEmpty()) {
             "None"
@@ -210,26 +204,16 @@ class SelfCorrectingReActOrchestrator(
             """.trimIndent())
         }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            npuEngine.generateFastResponse(
-                userPrompt = prompt,
-                screenBitmap = annotatedBitmap,
-                onToken = {},
-                onComplete = { rawOutput, _, _ ->
-                    if (cont.isActive) {
-                        cont.resume(parseStrictJsonWithRepair(rawOutput))
-                    }
-                },
-                onError = { err ->
-                    if (cont.isActive) {
-                        cont.resume(
-                            GuiActionCommand(
-                                thought = "NPU inference error: $err",
-                                action = GuiActionType.ABORT_ERROR
-                            )
-                        )
-                    }
-                }
+        return runCatching {
+            val response = aiClient.sendMessage(
+                messages = listOf(AiMessage(role = "user", content = prompt)),
+                context = AiContext(section = "react_os_agent")
+            )
+            parseStrictJsonWithRepair(response.message)
+        }.getOrElse { err ->
+            GuiActionCommand(
+                thought = "LLM inference error: ${err.message}",
+                action = GuiActionType.ABORT_ERROR
             )
         }
     }

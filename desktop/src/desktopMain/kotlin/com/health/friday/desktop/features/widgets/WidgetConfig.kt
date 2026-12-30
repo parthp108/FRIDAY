@@ -7,8 +7,7 @@ enum class WidgetType {
     HEALTH_VITALS,
     TASK_TRACKER,
     NUTRITION_LOG,
-    MINI_ASSISTANT,
-    TELEMETRY_SPARKLINE
+    MINI_ASSISTANT
 }
 
 // Represents the state, position, and sizing of a widget on the grid

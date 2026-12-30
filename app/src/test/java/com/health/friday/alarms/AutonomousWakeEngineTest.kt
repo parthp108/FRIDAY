@@ -121,4 +121,107 @@ class AutonomousWakeEngineTest {
         val result = engine.evaluateMorningWakeState()
         assertNull(result)
     }
+
+    @Test
+    fun sleepGuard_respectsDisabledAlreadyNudgedWindowStepsUsageAndUserAlarms() {
+        val zone = java.time.ZoneId.systemDefault()
+        val inWindow = java.time.ZonedDateTime.of(2026, 12, 10, 7, 32, 0, 0, zone)
+            .toInstant().toEpochMilli()
+        val early = java.time.ZonedDateTime.of(2026, 12, 10, 6, 45, 0, 0, zone)
+            .toInstant().toEpochMilli()
+        val sleepEndToday = java.time.ZonedDateTime.of(2026, 12, 10, 6, 55, 0, 0, zone)
+            .toInstant().toEpochMilli()
+
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = inWindow, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = false, sleepEndMillis = null, steps = 0L,
+                phoneUsageMillisToday = 0L, isScreenOnNow = false,
+                existingAlarms = emptyList(), alreadyTriggeredToday = false, zoneId = zone
+            ) is WakeGuardDecision.Skip
+        )
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = inWindow, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = true, sleepEndMillis = null, steps = 0L,
+                phoneUsageMillisToday = 0L, isScreenOnNow = false,
+                existingAlarms = emptyList(), alreadyTriggeredToday = true, zoneId = zone
+            ) is WakeGuardDecision.Skip
+        )
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = early, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = true, sleepEndMillis = null, steps = 0L,
+                phoneUsageMillisToday = 0L, isScreenOnNow = false,
+                existingAlarms = emptyList(), alreadyTriggeredToday = false, zoneId = zone
+            ) is WakeGuardDecision.Skip
+        )
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = inWindow, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = true, sleepEndMillis = sleepEndToday, steps = 0L,
+                phoneUsageMillisToday = 0L, isScreenOnNow = false,
+                existingAlarms = emptyList(), alreadyTriggeredToday = false, zoneId = zone
+            ) is WakeGuardDecision.Skip
+        )
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = inWindow, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = true, sleepEndMillis = null, steps = 55L,
+                phoneUsageMillisToday = 0L, isScreenOnNow = false,
+                existingAlarms = emptyList(), alreadyTriggeredToday = false, zoneId = zone
+            ) is WakeGuardDecision.Skip
+        )
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = inWindow, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = true, sleepEndMillis = null, steps = 5L,
+                phoneUsageMillisToday = 3L * 60_000L, isScreenOnNow = true,
+                existingAlarms = emptyList(), alreadyTriggeredToday = false, zoneId = zone
+            ) is WakeGuardDecision.Skip
+        )
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = inWindow, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = true, sleepEndMillis = null, steps = 5L,
+                phoneUsageMillisToday = 0L, isScreenOnNow = false,
+                existingAlarms = listOf(Alarm(id = 1, title = "User Alarm", timeMillis = inWindow + 15 * 60_000L, enabled = true)),
+                alreadyTriggeredToday = false, zoneId = zone
+            ) is WakeGuardDecision.Skip
+        )
+        org.junit.Assert.assertTrue(
+            AutonomousWakeEngine.evaluateSleepGuard(
+                nowMillis = inWindow, targetHour = 7, targetMinute = 30,
+                sleepGuardEnabled = true, sleepEndMillis = null, steps = 5L,
+                phoneUsageMillisToday = 0L, isScreenOnNow = false,
+                existingAlarms = emptyList(), alreadyTriggeredToday = false, zoneId = zone
+            ) is WakeGuardDecision.Trigger
+        )
+    }
+
+    @Test
+    fun alarmRepository_andAlarmTool_handlePastRolloverNaturalTimesAndCrud() = runBlocking {
+        val pastTime = System.currentTimeMillis() - 60_000L
+        val inserted = alarmRepository.addAlarm(title = "Past check", timeMillis = pastTime, repeatDaily = true)
+        org.junit.Assert.assertNotNull(inserted)
+        org.junit.Assert.assertTrue(inserted!!.timeMillis > System.currentTimeMillis())
+
+        val rescheduled = alarmRepository.rescheduleDailyFromStoredTime(inserted.id, fallbackTitle = "Past check")
+        org.junit.Assert.assertNotNull(rescheduled)
+        org.junit.Assert.assertTrue(rescheduled!! > System.currentTimeMillis())
+
+        val tool = AlarmTool(alarmRepository)
+        val setOutcome = tool.executeTyped(mapOf("action" to "set", "time" to "7:30 am", "date" to "tomorrow", "title" to "Morning Run"))
+        org.junit.Assert.assertTrue(setOutcome is com.health.friday.ai.AiToolOutcome.Success)
+
+        val listOutcome = tool.executeTyped(mapOf("action" to "list"))
+        org.junit.Assert.assertTrue(listOutcome is com.health.friday.ai.AiToolOutcome.Success)
+        org.junit.Assert.assertTrue(listOutcome.message.contains("Morning Run"))
+
+        val invalidOutcome = tool.executeTyped(mapOf("action" to "set", "time" to "not a time"))
+        org.junit.Assert.assertTrue(invalidOutcome is com.health.friday.ai.AiToolOutcome.Failure)
+
+        val deleteOutcome = tool.executeTyped(mapOf("action" to "delete", "title" to "Morning Run"))
+        org.junit.Assert.assertTrue(deleteOutcome is com.health.friday.ai.AiToolOutcome.Success)
+    }
 }

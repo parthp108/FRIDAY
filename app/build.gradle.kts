@@ -19,13 +19,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        externalNativeBuild {
-            cmake {
-                arguments("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
-                cppFlags("-Wl,-z,max-page-size=16384")
-            }
-        }
     }
 
     packaging {
@@ -38,13 +31,6 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
         }
     }
 
@@ -103,10 +89,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // ObjectBox Vector DB
-    implementation("io.objectbox:objectbox-android:4.0.0")
-
-    // ONNX Runtime for Local VAD (Silero)
+    // ONNX Runtime for Local VAD (Silero) & Local ONNX Inference
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
 
     // Shizuku API for System Privileges

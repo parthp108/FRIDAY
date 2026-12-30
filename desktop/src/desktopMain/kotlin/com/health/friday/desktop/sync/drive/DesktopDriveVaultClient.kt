@@ -15,10 +15,16 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
+internal class DesktopDriveAuthException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+internal class DesktopDriveHttpException(val statusCode: Int, message: String) : IOException(message)
+
 internal data class DesktopDriveFile(
     val id: String,
     val name: String,
-    val modifiedTime: String? = null
+    val modifiedTime: String? = null,
+    val createdTime: String? = null,
+    val fridayApp: String? = null
 )
 
 internal data class DesktopChangesResult(
@@ -32,12 +38,28 @@ internal class DesktopDriveVaultClient {
     @Volatile
     private var cachedFolderId: String? = null
 
+    fun clearFolderCache() {
+        cachedFolderId = null
+    }
+
+    /** Returns the connected Google user's email address if available under Drive scope. */
+    fun fetchAccountEmail(accessToken: String): String? {
+        require(accessToken.isNotBlank())
+        val response = request(
+            accessToken = accessToken,
+            method = "GET",
+            url = "$DRIVE_API/about?fields=user(emailAddress,displayName)"
+        )
+        val user = json.parseToJsonElement(response).jsonObject["user"]?.jsonObject ?: return null
+        return user["emailAddress"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     fun ensureVaultFolder(accessToken: String): String {
         require(accessToken.isNotBlank())
         cachedFolderId?.let { return it }
 
         val query = "name = '$VAULT_FOLDER_NAME' and mimeType = '$FOLDER_MIME' and trashed = false"
-        val existing = listAllFiles(accessToken, query).firstOrNull { it.name == VAULT_FOLDER_NAME }
+        val existing = selectCanonicalVaultFolder(listAllFiles(accessToken, query))
         if (existing != null) {
             cachedFolderId = existing.id
             return existing.id
@@ -122,17 +144,30 @@ internal class DesktopDriveVaultClient {
             .sortedBy { it.name }
     }
 
-    fun findLatestRecoveryEnvelope(accessToken: String, folderId: String): DesktopDriveFile? {
+    fun listRecoveryEnvelopes(accessToken: String, folderId: String): List<DesktopDriveFile> {
         val query = "'$folderId' in parents and trashed = false"
         return listAllFiles(accessToken, query)
             .filter {
                 it.name.startsWith(RECOVERY_FILE_PREFIX) &&
                     it.name.endsWith(RECOVERY_FILE_SUFFIX)
             }
+    }
+
+    fun findLatestRecoveryEnvelope(accessToken: String, folderId: String): DesktopDriveFile? {
+        return listRecoveryEnvelopes(accessToken, folderId)
             .maxByOrNull {
                 it.name.removePrefix(RECOVERY_FILE_PREFIX)
                     .removeSuffix(RECOVERY_FILE_SUFFIX).toLongOrNull() ?: 0L
             }
+    }
+
+    fun deleteFile(accessToken: String, fileId: String) {
+        require(fileId.isNotBlank())
+        request(
+            accessToken = accessToken,
+            method = "DELETE",
+            url = "$DRIVE_API/files/${encode(fileId)}"
+        )
     }
 
     fun downloadTextFile(accessToken: String, fileId: String): String {
@@ -255,7 +290,7 @@ internal class DesktopDriveVaultClient {
             val url = buildString {
                 append("$DRIVE_API/files?q=").append(encode(query))
                 append("&spaces=drive&pageSize=1000")
-                append("&fields=nextPageToken,files(id,name,modifiedTime)")
+                append("&fields=nextPageToken,files(id,name,modifiedTime,createdTime,appProperties)")
                 pageToken?.let { append("&pageToken=").append(encode(it)) }
             }
             val page = json.parseToJsonElement(request(accessToken, "GET", url)).jsonObject
@@ -266,10 +301,13 @@ internal class DesktopDriveVaultClient {
                     ?: return@forEach
                 val name = row["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                     ?: return@forEach
+                val fridayApp = row["appProperties"]?.jsonObject?.get("fridayApp")?.jsonPrimitive?.content
                 result += DesktopDriveFile(
                     id = id,
                     name = name,
-                    modifiedTime = row["modifiedTime"]?.jsonPrimitive?.content
+                    modifiedTime = row["modifiedTime"]?.jsonPrimitive?.content,
+                    createdTime = row["createdTime"]?.jsonPrimitive?.content,
+                    fridayApp = fridayApp
                 )
             }
             val next = page["nextPageToken"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
@@ -308,14 +346,27 @@ internal class DesktopDriveVaultClient {
                 val message = runCatching {
                     json.parseToJsonElement(response).jsonObject["error"]?.jsonObject
                         ?.get("message")?.jsonPrimitive?.content
-                }.getOrNull()
-                throw IOException("Google Drive $method failed (HTTP $code): ${message ?: response.take(800)}")
+                }.getOrNull() ?: response.take(800).ifBlank { "HTTP $code" }
+                if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                    throw DesktopDriveAuthException("Google Drive authorization expired or is invalid: $message")
+                }
+                throw DesktopDriveHttpException(code, "Google Drive $method failed (HTTP $code): $message")
             }
             return response
         } finally {
             connection.disconnect()
         }
     }
+
+    internal fun selectCanonicalVaultFolder(candidates: List<DesktopDriveFile>): DesktopDriveFile? =
+        candidates
+            .filter { it.name == VAULT_FOLDER_NAME }
+            .sortedWith(
+                compareByDescending<DesktopDriveFile> { it.fridayApp == "FRIDAY" }
+                    .thenBy { it.createdTime ?: "9999" }
+                    .thenBy { it.id }
+            )
+            .firstOrNull()
 
     private fun escapeQueryLiteral(value: String): String = value.replace("\\", "\\\\").replace("'", "\\'")
     private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)

@@ -10,6 +10,7 @@ import com.health.friday.nutrition.calibration.scaleNutrientsJson
 import com.health.friday.nutrition.calibration.scaledBy
 import com.health.friday.util.DayRange
 import com.health.friday.sync.cloud.AndroidCloudSyncWriter
+import com.health.friday.sync.cloud.CloudSyncBatchMutation
 import com.health.friday.sync.cloud.CloudSyncMutation
 import com.health.friday.shared.sync.cloud.CloudSyncEntityTypes
 import com.health.friday.sync.cloud.toCloudSyncPayload
@@ -103,14 +104,22 @@ class NutritionRepository(
         return nutritionProvider.getNutrition(FoodItem(name = foodName, quantity = quantity, unit = unit))
     }
 
+    private data class PreparedMeal(
+        val displayName: String,
+        val nutrition: NutritionResult,
+        val multiplier: Double,
+        val meal: Meal
+    )
+
     suspend fun logFoods(
         foods: List<FoodItem>,
         mealType: String,
         timestamp: Long = System.currentTimeMillis()
     ): LogFoodsResult {
-        val logged = mutableListOf<LoggedFood>()
+        val prepared = mutableListOf<PreparedMeal>()
         val skipped = mutableListOf<FoodItem>()
 
+        // 1. Resolve all items first so a partial failure never leaves half a meal persisted.
         for (food in foods) {
             val rawNutrition = nutritionProvider.getNutrition(food)
 
@@ -138,30 +147,46 @@ class NutritionRepository(
                 nutrientsJson = nutrition.toNutrientsJson()
             )
 
-            val mealId = insertMealWithSync(meal)
+            prepared.add(
+                PreparedMeal(
+                    displayName = displayName,
+                    nutrition = nutrition,
+                    multiplier = multiplier,
+                    meal = meal
+                )
+            )
+        }
 
+        if (prepared.isEmpty()) {
+            return LogFoodsResult(logged = emptyList(), skipped = skipped)
+        }
+
+        // 2. Persist all matched meals atomically in a single transaction.
+        val insertedIds = insertMealsBatchWithSync(prepared.map { it.meal })
+
+        // 3. Best-effort sync to Health Connect after local Room commit succeeds.
+        val logged = prepared.mapIndexed { index, item ->
+            val mealId = insertedIds[index]
             try {
                 healthConnectRepository.writeMeal(
                     mealId = mealId,
-                    name = displayName,
+                    name = item.displayName,
                     mealType = mealType,
-                    calories = nutrition.calories.roundToInt(),
-                    protein = nutrition.protein,
-                    carbohydrates = nutrition.carbohydrates,
-                    fat = nutrition.fat,
+                    calories = item.nutrition.calories.roundToInt(),
+                    protein = item.nutrition.protein,
+                    carbohydrates = item.nutrition.carbohydrates,
+                    fat = item.nutrition.fat,
                     timestamp = timestamp
                 )
             } catch (_: Exception) {
                 // FRIDAY's local entry remains the source of truth.
             }
 
-            logged.add(
-                LoggedFood(
-                    mealId = mealId,
-                    displayName = displayName,
-                    nutrition = nutrition,
-                    calibrationMultiplier = multiplier
-                )
+            LoggedFood(
+                mealId = mealId,
+                displayName = item.displayName,
+                nutrition = item.nutrition,
+                calibrationMultiplier = item.multiplier
             )
         }
 
@@ -441,6 +466,32 @@ class NutritionRepository(
         } else {
             quantity.toString()
         }
+    }
+
+    private suspend fun insertMealsBatchWithSync(meals: List<Meal>): List<Long> {
+        val writer = cloudSyncWriter
+        if (writer == null) {
+            return if (meals.size == 1) {
+                listOf(mealDao.insertMeal(meals.first()))
+            } else {
+                mealDao.insertMeals(meals)
+            }
+        }
+
+        val insertedIds = mutableListOf<Long>()
+        val mutations = meals.map { meal ->
+            CloudSyncBatchMutation(
+                entityType = CloudSyncEntityTypes.MEAL,
+                entityId = meal.syncId
+            ) { hlc ->
+                val stamped = meal.copy(syncHlc = hlc)
+                val id = mealDao.insertMeal(stamped)
+                insertedIds.add(id)
+                stamped.toCloudSyncPayload()
+            }
+        }
+        writer.upsertBatch(mutations)
+        return insertedIds
     }
 
     private suspend fun insertMealWithSync(meal: Meal): Long {

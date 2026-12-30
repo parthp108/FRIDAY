@@ -9,15 +9,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.Screen
-import com.health.friday.desktop.features.debug.SkiaDebugOverlay
 import com.health.friday.desktop.features.hud.HudIntent
 import com.health.friday.desktop.features.hud.HudScreenModel
 import com.health.friday.desktop.features.sensory.SensoryEngine
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.ui.components.*
 import com.health.friday.desktop.ui.screens.*
 import com.health.friday.desktop.ui.spatial.glassAssembleEntrance
@@ -28,7 +27,7 @@ import kotlinx.coroutines.delay
 import org.koin.core.context.GlobalContext
 
 class DesktopHudScreen : Screen {
-    
+
     @Composable
     override fun Content() {
         val screenModel = rememberScreenModel { GlobalContext.get().get<HudScreenModel>() }
@@ -36,17 +35,16 @@ class DesktopHudScreen : Screen {
         val sensoryEngine = remember { runCatching { GlobalContext.get().get<SensoryEngine>() }.getOrNull() }
 
         var isDashboardReady by remember { mutableStateOf(false) }
-        var isDebugOverlayEnabled by remember { mutableStateOf(false) }
 
-        // Assembly Timeline Sequence
         LaunchedEffect(Unit) {
             delay(300)
             sensoryEngine?.playCommandOpen()
             isDashboardReady = true
         }
 
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0F172A))) {
+        Box(modifier = Modifier.fillMaxSize().background(FridayBluePalette.BgRoot)) {
             GlassCard(
+                cornerRadius = 28.dp,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp)
@@ -60,32 +58,56 @@ class DesktopHudScreen : Screen {
                             .width(260.dp)
                             .padding(12.dp)
                             .reactiveGlow(
-                                isActive = state.isPhoneConnected,
-                                shape = RoundedCornerShape(16.dp)
+                                isActive = state.isDriveConnected,
+                                shape = RoundedCornerShape(24.dp)
                             )
                     ) {
                         DesktopSidebar(
                             selectedTab = state.selectedTab,
-                            isPhoneConnected = state.isPhoneConnected,
                             onTabSelected = { screenModel.processIntent(HudIntent.ChangeTab(it)) }
                         )
                     }
 
                     Column(modifier = Modifier.weight(1f).fillMaxHeight().padding(20.dp)) {
+                        state.dueReminderAlert?.let { reminder ->
+                            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(FridayBluePalette.BgElevated3)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Due Reminder: ${reminder.message}",
+                                        color = FridayBluePalette.PureWhite,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = { screenModel.processIntent(HudIntent.DismissDueReminder) }) {
+                                        Text("Dismiss", fontSize = 11.sp, color = FridayBluePalette.IceBlue)
+                                    }
+                                }
+                            }
+                        }
+
                         if (state.notice != null) {
                             GlassCard(
+                                cornerRadius = 18.dp,
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .background(Color(0x667C2D12))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        .fillMaxWidth()
+                                        .background(FridayBluePalette.BgElevated2)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(state.notice!!, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(state.notice!!, color = FridayBluePalette.SnowWhite, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     TextButton(onClick = { screenModel.processIntent(HudIntent.DismissNotice) }) {
-                                        Text("Dismiss", fontSize = 11.sp, color = Color.White)
+                                        Text("Dismiss", fontSize = 11.sp, color = FridayBluePalette.IceBlue)
                                     }
                                 }
                             }
@@ -96,9 +118,12 @@ class DesktopHudScreen : Screen {
                             personaStyle = state.personaStyle,
                             activeModel = state.activeModel,
                             syncStatus = state.desktopSyncStatus,
+                            isHudOverlayMode = state.isHudOverlayMode,
+                            isOverlayVisible = state.isOverlayVisible,
                             onAddWater = { screenModel.processIntent(HudIntent.AddWater(it)) },
                             onOpenAssistant = { screenModel.processIntent(HudIntent.ChangeTab(DesktopNavTab.ASSISTANT)) },
                             onOpenSettings = { screenModel.processIntent(HudIntent.ChangeTab(DesktopNavTab.SETTINGS)) },
+                            onToggleFloatingOrb = { screenModel.processIntent(HudIntent.ToggleFloatingOrb) },
                             onToggleHudMode = { screenModel.processIntent(HudIntent.ToggleHudMode) }
                         )
 
@@ -109,36 +134,79 @@ class DesktopHudScreen : Screen {
                                 label = "tab_transition"
                             ) { tab ->
                                 when (tab) {
-                                    DesktopNavTab.HOME -> DesktopHomeScreen(state.dailySignals, state.meals, state.tasks) {
-                                        screenModel.processIntent(HudIntent.ToggleTask(it))
-                                    }
-                                    DesktopNavTab.LOOM -> DesktopLoomScreen(state.dailySignals, state.meals)
+                                    DesktopNavTab.HOME -> DesktopHomeScreen(
+                                        signals = state.dailySignals,
+                                        meals = state.meals,
+                                        tasks = state.tasks,
+                                        waterEntries = state.waterEntries,
+                                        messages = state.messages,
+                                        onAddWater = { screenModel.processIntent(HudIntent.AddWater(it)) },
+                                        onAddTask = { screenModel.processIntent(HudIntent.AddTask(it)) },
+                                        onSendMessage = { screenModel.processIntent(HudIntent.SendMessage(it)) },
+                                        onToggleTask = { screenModel.processIntent(HudIntent.ToggleTask(it)) }
+                                    )
+                                    DesktopNavTab.LOOM -> DesktopLoomScreen(
+                                        signals = state.dailySignals,
+                                        meals = state.meals,
+                                        tasks = state.tasks,
+                                        reminders = state.reminders,
+                                        waterEntries = state.waterEntries
+                                    )
                                     DesktopNavTab.HEALTH -> DesktopHealthScreen(
                                         state.dailySignals,
-                                        state.isPhoneConnected,
                                         state.healthArchiveRecords
                                     )
-                                    DesktopNavTab.NUTRITION -> DesktopNutritionScreen(state.meals) { name, cal, p, c, f ->
-                                        screenModel.processIntent(HudIntent.LogMeal(name, cal, p, c, f))
-                                    }
+                                    DesktopNavTab.NUTRITION -> DesktopNutritionScreen(
+                                        meals = state.meals,
+                                        waterEntries = state.waterEntries,
+                                        onAddWater = { screenModel.processIntent(HudIntent.AddWater(it)) },
+                                        onDeleteMeal = { screenModel.processIntent(HudIntent.DeleteMeal(it)) },
+                                        onDeleteWater = { screenModel.processIntent(HudIntent.DeleteWaterEntry(it)) },
+                                        onLogMeal = { name, cal, p, c, f ->
+                                            screenModel.processIntent(HudIntent.LogMeal(name, cal, p, c, f))
+                                        }
+                                    )
                                     DesktopNavTab.TASKS -> DesktopTasksScreen(
-                                        state.tasks, state.reminders, state.dailySignals,
+                                        tasks = state.tasks,
+                                        reminders = state.reminders,
+                                        signals = state.dailySignals,
                                         goals = state.goals,
                                         onAddTask = { screenModel.processIntent(HudIntent.AddTask(it)) },
                                         onToggleTask = { screenModel.processIntent(HudIntent.ToggleTask(it)) },
+                                        onDeleteTask = { screenModel.processIntent(HudIntent.DeleteTask(it)) },
+                                        onAddGoal = { screenModel.processIntent(HudIntent.AddGoal(it)) },
                                         onToggleGoal = { screenModel.processIntent(HudIntent.ToggleGoal(it)) },
-                                        onAddReminder = { t, ms -> screenModel.processIntent(HudIntent.AddReminder(t, ms)) }
+                                        onAddReminder = { t, ms, repeat -> screenModel.processIntent(HudIntent.AddReminder(t, ms, repeat)) },
+                                        onToggleReminder = { screenModel.processIntent(HudIntent.ToggleReminder(it)) },
+                                        onDeleteReminder = { screenModel.processIntent(HudIntent.DeleteReminder(it)) }
                                     )
                                     DesktopNavTab.JOURNAL -> DesktopJournalScreen(
                                         entries = state.journalEntries.map { entry ->
                                             JournalEntryDto(
                                                 id = entry.syncId,
                                                 content = entry.text,
-                                                timestamp = entry.createdAt
+                                                timestamp = entry.createdAt,
+                                                feedback = entry.feedback
                                             )
                                         },
                                         onAddJournalEntry = {
                                             screenModel.processIntent(HudIntent.AddJournalEntry(it))
+                                        },
+                                        onAddJournalEntryWithFeedback = {
+                                            screenModel.processIntent(HudIntent.AddJournalEntryWithFeedback(it))
+                                        },
+                                        onRequestFeedback = { entry ->
+                                            screenModel.processIntent(
+                                                HudIntent.RequestJournalFeedback(entry.id, entry.content, entry.timestamp)
+                                            )
+                                        },
+                                        onEditEntry = { entry, newText ->
+                                            screenModel.processIntent(
+                                                HudIntent.EditJournalEntry(entry.id, newText, entry.feedback, entry.timestamp)
+                                            )
+                                        },
+                                        onDeleteEntry = { entryId ->
+                                            screenModel.processIntent(HudIntent.DeleteJournalEntry(entryId))
                                         }
                                     )
                                     DesktopNavTab.ASSISTANT -> DesktopAssistantScreen(
@@ -149,20 +217,33 @@ class DesktopHudScreen : Screen {
                                         onDeleteSession = { screenModel.processIntent(HudIntent.DeleteSession(it)) },
                                         onClearHistory = { screenModel.processIntent(HudIntent.ClearHistory) }
                                     )
-                                    DesktopNavTab.DIAGNOSTICS -> DesktopDiagnosticsScreen(state.isPhoneConnected, state.activeModel, state.phoneName)
+                                    DesktopNavTab.DIAGNOSTICS -> DesktopDiagnosticsScreen(
+                                        activeModel = state.localModelName,
+                                        isDriveConnected = state.isDriveConnected,
+                                        syncStatus = state.desktopSyncStatus,
+                                        pendingOutboxCount = state.pendingOutboxCount,
+                                        hasGeminiKey = state.apiKey.isNotBlank(),
+                                        reminderCount = state.reminders.size
+                                    )
                                     DesktopNavTab.SETTINGS -> DesktopSettingsScreen(
                                         apiKey = state.apiKey,
                                         personaStyle = state.personaStyle,
-                                        selectedLocalModel = state.activeModel,
+                                        selectedLocalModel = state.localModelName,
                                         isDriveConnected = state.isDriveConnected,
+                                        hasDriveAuthorization = state.hasDriveAuthorization,
+                                        hasSavedDriveClientConfig = state.hasSavedDriveClientConfig,
+                                        pendingOutboxCount = state.pendingOutboxCount,
                                         lastSyncMs = state.desktopSyncStatus.lastSyncMs,
                                         driveSyncStatus = state.desktopSyncStatus,
                                         onUpdateSettings = { key, persona, model ->
                                             screenModel.processIntent(HudIntent.UpdateSettings(key, persona, model))
                                         },
-                                        onDriveConnect = { screenModel.connectGoogleDrive(it) },
-                                        onDriveBackup = { screenModel.backUpGoogleDriveRecoveryKey(it) },
-                                        onDriveRestore = { screenModel.restoreGoogleDriveRecoveryKey(it) },
+                                        onDriveConnect = { file -> screenModel.connectGoogleDrive(file) },
+                                        onCheckRemoteBackup = { screenModel.checkDriveBackupExists() },
+                                        onDriveCreateKeyAndSync = { phrase -> screenModel.createDriveKeyAndSync(phrase) },
+                                        onDriveRestoreAndSync = { phrase -> screenModel.restoreDriveKeyAndSync(phrase) },
+                                        onDriveDisconnect = { screenModel.disconnectGoogleDrive() },
+                                        onDriveResetKey = { screenModel.resetLocalDriveKey() },
                                         onDriveSync = { screenModel.syncGoogleDrive() }
                                     )
                                 }
@@ -171,9 +252,6 @@ class DesktopHudScreen : Screen {
                     }
                 }
             }
-
-            // Skia Telemetry Debug Overlay
-            SkiaDebugOverlay(isEnabled = isDebugOverlayEnabled)
         }
     }
 }

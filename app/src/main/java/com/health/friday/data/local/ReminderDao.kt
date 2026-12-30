@@ -45,5 +45,14 @@ interface ReminderDao {
                 "WHERE id = :id"
     )
     suspend fun disable(id: Long)
+
+    @Query("SELECT * FROM reminders WHERE syncId = :syncId LIMIT 1")
+    suspend fun getBySyncId(syncId: String): Reminder?
+
+    @Query("DELETE FROM reminders WHERE syncId = :syncId")
+    suspend fun deleteBySyncId(syncId: String)
+
+    @Query("SELECT syncId FROM reminders WHERE syncHlc IS NULL")
+    suspend fun getUnsyncedSyncIds(): List<String>
 }
 

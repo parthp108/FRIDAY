@@ -1,6 +1,6 @@
 package com.health.friday.desktop.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -9,34 +9,61 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.ui.components.StatCard
 import com.health.friday.shared.models.FridayMealDto
+import com.health.friday.shared.models.HydrationLogDto
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DesktopNutritionScreen(
     meals: List<FridayMealDto>,
+    waterEntries: List<HydrationLogDto> = emptyList(),
+    onAddWater: (Int) -> Unit = {},
+    onDeleteMeal: (String) -> Unit = {},
+    onDeleteWater: (String) -> Unit = {},
     onLogMeal: (String, Int, Float, Float, Float) -> Unit
 ) {
     var dayOffset by remember { mutableStateOf(0) }
     var showLogMealDialog by remember { mutableStateOf(false) }
 
-    val calories = meals.sumOf { it.calories }
-    val protein = meals.sumOf { it.protein.toDouble() }.toFloat()
-    val carbs = meals.sumOf { it.carbs.toDouble() }.toFloat()
-    val fat = meals.sumOf { it.fat.toDouble() }.toFloat()
+    val zone = remember { ZoneId.systemDefault() }
+    val selectedDate = remember(dayOffset) { LocalDate.now().plusDays(dayOffset.toLong()) }
+    val dayStart = remember(selectedDate) { selectedDate.atStartOfDay(zone).toInstant().toEpochMilli() }
+    val dayEnd = remember(selectedDate) { selectedDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() }
+
+    val dayMeals = remember(meals, dayStart, dayEnd) {
+        meals.filter { it.timestamp in dayStart until dayEnd }.sortedByDescending { it.timestamp }
+    }
+    val dayWaterEntries = remember(waterEntries, dayStart, dayEnd) {
+        waterEntries.filter { it.timestamp in dayStart until dayEnd }.sortedByDescending { it.timestamp }
+    }
+
+    val weekStart = remember { LocalDate.now().minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli() }
+    val weekCaloriesAvg = remember(meals, weekStart) {
+        val recent = meals.filter { it.timestamp >= weekStart }
+        if (recent.isEmpty()) 0 else recent.sumOf { it.calories } / 7
+    }
+
+    val calories = dayMeals.sumOf { it.calories }
+    val protein = dayMeals.sumOf { it.protein.toDouble() }.toFloat()
+    val carbs = dayMeals.sumOf { it.carbs.toDouble() }.toFloat()
+    val fat = dayMeals.sumOf { it.fat.toDouble() }.toFloat()
+    val waterMl = dayWaterEntries.sumOf { it.amountMl }
 
     val calorieGoal = 2000
     val proteinGoal = 150f
@@ -46,7 +73,7 @@ fun DesktopNutritionScreen(
     val dayLabel = when (dayOffset) {
         0 -> "Today"
         -1 -> "Yesterday"
-        else -> SimpleDateFormat("EEEE, dd MMMM", Locale.getDefault()).format(Date(System.currentTimeMillis() + dayOffset * 86400000L))
+        else -> SimpleDateFormat("EEEE, dd MMMM", Locale.getDefault()).format(Date(dayStart))
     }
 
     if (showLogMealDialog) {
@@ -58,26 +85,60 @@ fun DesktopNutritionScreen(
 
         AlertDialog(
             onDismissRequest = { showLogMealDialog = false },
-            title = { Text("Log Meal to Phone Database", color = Color.White) },
-            containerColor = Color(0xFF1E293B),
+            shape = RoundedCornerShape(26.dp),
+            title = { Text("Log Meal", color = FridayBluePalette.PureWhite) },
+            containerColor = FridayBluePalette.BgElevated2,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = mealName,
                         onValueChange = { mealName = it },
-                        label = { Text("Meal / Food Name", color = Color(0xFF94A3B8)) },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        label = { Text("Meal / Food Name", color = FridayBluePalette.MutedBlue) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = FridayBluePalette.PureWhite,
+                            unfocusedTextColor = FridayBluePalette.PureWhite,
+                            focusedBorderColor = FridayBluePalette.SkyBlue,
+                            unfocusedBorderColor = FridayBluePalette.EdgeSoft
+                        )
                     )
                     OutlinedTextField(
                         value = calText,
                         onValueChange = { calText = it },
-                        label = { Text("Calories (kcal)", color = Color(0xFF94A3B8)) },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        label = { Text("Calories (kcal)", color = FridayBluePalette.MutedBlue) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = FridayBluePalette.PureWhite,
+                            unfocusedTextColor = FridayBluePalette.PureWhite,
+                            focusedBorderColor = FridayBluePalette.SkyBlue,
+                            unfocusedBorderColor = FridayBluePalette.EdgeSoft
+                        )
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = pText, onValueChange = { pText = it }, label = { Text("Protein (g)") }, modifier = Modifier.weight(1f), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White))
-                        OutlinedTextField(value = cText, onValueChange = { cText = it }, label = { Text("Carbs (g)") }, modifier = Modifier.weight(1f), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White))
-                        OutlinedTextField(value = fText, onValueChange = { fText = it }, label = { Text("Fat (g)") }, modifier = Modifier.weight(1f), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White))
+                        OutlinedTextField(
+                            value = pText,
+                            onValueChange = { pText = it },
+                            label = { Text("Protein (g)") },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = FridayBluePalette.PureWhite, unfocusedTextColor = FridayBluePalette.PureWhite)
+                        )
+                        OutlinedTextField(
+                            value = cText,
+                            onValueChange = { cText = it },
+                            label = { Text("Carbs (g)") },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = FridayBluePalette.PureWhite, unfocusedTextColor = FridayBluePalette.PureWhite)
+                        )
+                        OutlinedTextField(
+                            value = fText,
+                            onValueChange = { fText = it },
+                            label = { Text("Fat (g)") },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = FridayBluePalette.PureWhite, unfocusedTextColor = FridayBluePalette.PureWhite)
+                        )
                     }
                 }
             },
@@ -90,72 +151,143 @@ fun DesktopNutritionScreen(
                             showLogMealDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FridayBluePalette.RoyalBlue,
+                        contentColor = FridayBluePalette.PureWhite
+                    )
                 ) {
                     Text("Save Meal")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogMealDialog = false }) {
-                    Text("Cancel", color = Color(0xFF94A3B8))
+                    Text("Cancel", color = FridayBluePalette.MutedBlue)
                 }
             }
         )
     }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // DAY SELECTOR BAR
         item {
-            Surface(color = Color(0xFF1E293B), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                color = FridayBluePalette.BgElevated2,
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
-                    modifier = Modifier.padding(8.dp),
+                    modifier = Modifier.padding(10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { dayOffset -= 1 }) {
-                        Icon(Icons.Default.ChevronLeft, contentDescription = "Prev Day", tint = Color.White)
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "Prev Day", tint = FridayBluePalette.PureWhite)
                     }
-                    Text(text = dayLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = dayLabel, color = FridayBluePalette.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(text = "7-day daily avg: $weekCaloriesAvg kcal", color = FridayBluePalette.MutedBlue, fontSize = 11.sp)
+                    }
                     IconButton(onClick = { if (dayOffset < 0) dayOffset += 1 }) {
-                        Icon(Icons.Default.ChevronRight, contentDescription = "Next Day", tint = if (dayOffset < 0) Color.White else Color(0xFF475569))
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = "Next Day",
+                            tint = if (dayOffset < 0) FridayBluePalette.PureWhite else FridayBluePalette.PlaceholderBlue
+                        )
                     }
                 }
             }
         }
 
-        // ENERGY & MACROS SUMMARY GRID
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("ENERGY CONSUMED", if (calories > 0) "$calories kcal" else "—", "Goal: $calorieGoal kcal", Color(0xFFF97316), (calories.toFloat() / calorieGoal).coerceIn(0f, 1f), Modifier.weight(1.5f))
-                StatCard("PROTEIN", if (protein > 0) "${protein.toInt()}g" else "—", "Goal: ${proteinGoal.toInt()}g", Color(0xFF4ADE80), (protein / proteinGoal).coerceIn(0f, 1f), Modifier.weight(1f))
-                StatCard("CARBS", if (carbs > 0) "${carbs.toInt()}g" else "—", "Goal: ${carbsGoal.toInt()}g", Color(0xFF38BDF8), (carbs / carbsGoal).coerceIn(0f, 1f), Modifier.weight(1f))
-                StatCard("FAT", if (fat > 0) "${fat.toInt()}g" else "—", "Goal: ${fatGoal.toInt()}g", Color(0xFFA855F7), (fat / fatGoal).coerceIn(0f, 1f), Modifier.weight(1f))
+                StatCard("Energy Consumed", if (calories > 0) "$calories kcal" else "0 kcal", "Goal: $calorieGoal kcal", FridayBluePalette.SkyBlue, (calories.toFloat() / calorieGoal).coerceIn(0f, 1f), Modifier.weight(1.4f))
+                StatCard("Protein", "${protein.toInt()}g", "Goal: ${proteinGoal.toInt()}g", FridayBluePalette.IceBlue, (protein / proteinGoal).coerceIn(0f, 1f), Modifier.weight(1f))
+                StatCard("Carbs", "${carbs.toInt()}g", "Goal: ${carbsGoal.toInt()}g", FridayBluePalette.FrostBlue, (carbs / carbsGoal).coerceIn(0f, 1f), Modifier.weight(1f))
+                StatCard("Fat", "${fat.toInt()}g", "Goal: ${fatGoal.toInt()}g", FridayBluePalette.AzureBlue, (fat / fatGoal).coerceIn(0f, 1f), Modifier.weight(1f))
+                StatCard("Water", "$waterMl ml", "Goal: 2500 ml", FridayBluePalette.CloudWhiteBlue, (waterMl / 2500f).coerceIn(0f, 1f), Modifier.weight(1f))
             }
         }
 
-        // MICRO-NUTRIENTS BREAKDOWN MATRIX
         item {
-            Surface(color = Color(0xFF1E293B), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Micro-Nutrient Breakdown Matrix", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        MicroBadge("FIBER", "—", Color(0xFF4ADE80))
-                        MicroBadge("SUGAR", "—", Color(0xFFF97316))
-                        MicroBadge("SAT FAT", "—", Color(0xFFEF4444))
-                        MicroBadge("CHOLESTEROL", "—", Color(0xFFA855F7))
-                        MicroBadge("SODIUM", "—", Color(0xFF38BDF8))
-                        MicroBadge("POTASSIUM", "—", Color(0xFF4ADE80))
+            Surface(
+                color = FridayBluePalette.BgElevated2,
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.WaterDrop, contentDescription = null, tint = FridayBluePalette.SkyBlue, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Hydration Log ($waterMl ml on $dayLabel)", color = FridayBluePalette.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onAddWater(250) },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = FridayBluePalette.RoyalBlue,
+                                    contentColor = FridayBluePalette.PureWhite
+                                ),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text("+250 ml", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { onAddWater(500) },
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = FridayBluePalette.IceBlue),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text("+500 ml", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    if (dayWaterEntries.isNotEmpty()) {
+                        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            dayWaterEntries.take(6).forEach { entry ->
+                                Surface(
+                                    color = FridayBluePalette.BgElevated1,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, FridayBluePalette.EdgeDim)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("${entry.amountMl}ml (${fmt.format(Date(entry.timestamp))})", color = FridayBluePalette.CloudWhiteBlue, fontSize = 11.sp)
+                                        IconButton(onClick = { onDeleteWater(entry.id) }, modifier = Modifier.size(22.dp)) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete water", tint = FridayBluePalette.FrostBlue, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // MEALS LOGGED LIST (+ LOG MEAL BUTTON)
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Meals Logged (${meals.size})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Button(onClick = { showLogMealDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))) {
+                Text("Meals Logged (${dayMeals.size})", color = FridayBluePalette.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Button(
+                    onClick = { showLogMealDialog = true },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FridayBluePalette.RoyalBlue,
+                        contentColor = FridayBluePalette.PureWhite
+                    )
+                ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Log Meal")
@@ -163,38 +295,52 @@ fun DesktopNutritionScreen(
             }
         }
 
-        if (meals.isEmpty()) {
+        if (dayMeals.isEmpty()) {
             item {
-                Surface(color = Color(0xFF1E293B), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = FridayBluePalette.BgElevated2,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Box(modifier = Modifier.padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("No meals logged for $dayLabel. Click '+ Log Meal' to add.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+                        Text("No meals logged for $dayLabel. Click '+ Log Meal' to add.", color = FridayBluePalette.MutedBlue, fontSize = 13.sp)
                     }
                 }
             }
         } else {
-            items(meals) { meal ->
-                Surface(color = Color(0xFF1E293B), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            items(dayMeals, key = { it.id }) { meal ->
+                val timeStr = remember(meal.timestamp) {
+                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(meal.timestamp))
+                }
+                Surface(
+                    color = FridayBluePalette.BgElevated2,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, FridayBluePalette.EdgeSoft),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Restaurant, contentDescription = null, tint = Color(0xFFF97316), modifier = Modifier.size(22.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Restaurant, contentDescription = null, tint = FridayBluePalette.SkyBlue, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
-                                Text(text = meal.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                Text(text = "Protein: ${meal.protein}g • Carbs: ${meal.carbs}g • Fat: ${meal.fat}g", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                                Text(text = meal.name, color = FridayBluePalette.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                Text(
+                                    text = "$timeStr • P: ${meal.protein.toInt()}g • C: ${meal.carbs.toInt()}g • F: ${meal.fat.toInt()}g",
+                                    color = FridayBluePalette.MutedBlue,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
-                        Text(text = "${meal.calories} kcal", color = Color(0xFFF97316), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(text = "${meal.calories} kcal", color = FridayBluePalette.IceBlue, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            IconButton(onClick = { onDeleteMeal(meal.id) }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Meal", tint = FridayBluePalette.FrostBlue)
+                            }
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MicroBadge(label: String, value: String, accent: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Text(text = label, color = accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -37,18 +37,33 @@ import com.health.friday.tasks.GoalTool
 import com.health.friday.tasks.TodoRepository
 import com.health.friday.tasks.TodoTool
 import com.health.friday.tools.GetDayTool
+import com.health.friday.tools.GetWeekSummaryTool
 import com.health.friday.tools.QueryLifeTool
 import com.health.friday.domain.SignalsBuilder
 import com.health.friday.loom.LoomDayBuilder
+import com.health.friday.mood.LogMoodTool
 import com.health.friday.proactive.NudgePolicy
 import com.health.friday.protocols.ProtocolEngine
+import com.health.friday.protocols.ProtocolTool
 import com.health.friday.sync.cloud.DriveSyncStatusRepository
+import com.health.friday.agentic.BluetoothControlTool
 import com.health.friday.agentic.FocusModeTool
+import com.health.friday.agentic.ScreenAutomationTool
 import com.health.friday.agentic.SystemController
 import com.health.friday.ai.tools.SpotifyAiTool
 import com.health.friday.ai.tools.WebSearchTool
-import com.health.friday.bridge.LocalSyncServer
+import com.health.friday.spotify.SpotifyWebApiClient
+import com.health.friday.bridge.NotificationTool
 import com.health.friday.device.ThermalGuard
+import com.health.friday.execution.AppFunctionExecutor
+import com.health.friday.execution.DeepLinkTeleporter
+import com.health.friday.execution.ExecutionRouter
+import com.health.friday.execution.RemoteInputReplyHandler
+import com.health.friday.router.CrossAppIntentRouter
+import com.health.friday.router.SendMessageTool
+import com.health.friday.sovereign.SovereignMeshCoordinator
+import com.health.friday.sovereign.SovereignMeshTool
+import com.health.friday.widget.FridayDashboardWidgetProvider
 import com.health.friday.memory.graph.GraphManager
 import com.health.friday.memory.graph.MemoryRetriever
 import com.health.friday.memory.rag.FridayEmbedder
@@ -76,6 +91,7 @@ import com.health.friday.sync.cloud.CloudSyncBackfill
 import com.health.friday.sync.cloud.RoomCloudSyncRemoteApplier
 import com.health.friday.sync.cloud.AndroidHybridLogicalClock
 import com.health.friday.spotify.SpotifyAuth
+import com.health.friday.presentation.FridayAppController
 
 class AppContainer(private val context: Context) {
 
@@ -96,13 +112,15 @@ class AppContainer(private val context: Context) {
             deviceId = deviceIdentity.deviceId,
             onOperationEnqueued = {
                 driveSyncEngine.triggerInstantSync(context)
+                FridayDashboardWidgetProvider.requestRefresh(context)
             }
         )
     }
     val cloudSyncRemoteApplier by lazy {
         RoomCloudSyncRemoteApplier(
             database = database,
-            clock = cloudSyncClock
+            clock = cloudSyncClock,
+            reminderScheduler = reminderScheduler
         )
     }
 
@@ -149,6 +167,7 @@ class AppContainer(private val context: Context) {
     val speechRecognizer by lazy { FridaySpeechRecognizer(context) }
     val ttsEngine by lazy { FridayTtsEngine(context) }
     val spotifyAuth by lazy { SpotifyAuth(context) }
+    val spotifyWebApiClient by lazy { SpotifyWebApiClient(context, spotifyAuth) }
 
     val vadEngine by lazy { SileroVadEngine(context) }
     val wakewordEngine by lazy { WakewordEngine(context) }
@@ -168,13 +187,14 @@ class AppContainer(private val context: Context) {
 
     val chatRepository by lazy { ChatRepository(database.chatConversationDao(), database.chatMessageDao()) }
     val reminderScheduler by lazy { ReminderScheduler(context) }
-    val reminderRepository by lazy { ReminderRepository(database.reminderDao(), reminderScheduler) }
+    val reminderRepository by lazy { ReminderRepository(database.reminderDao(), reminderScheduler, cloudSyncWriter) }
     val alarmScheduler by lazy { AlarmScheduler(context) }
     val alarmRepository by lazy { AlarmRepository(database.alarmDao(), alarmScheduler) }
 
     val signalsDao by lazy { database.dailySignalsDao() }
     val proactiveDao by lazy { database.proactiveDao() }
     val memoryFactDao by lazy { database.memoryFactDao() }
+    val memoryRelationDao by lazy { database.memoryRelationDao() }
     val actionLogDao by lazy { database.actionLogDao() }
     val actionRecorder by lazy { ActionRecorder(actionLogDao) }
 
@@ -194,12 +214,25 @@ class AppContainer(private val context: Context) {
     val loomDayBuilder by lazy {
         LoomDayBuilder(database.mealDao(), database.waterDao(), database.todoDao(), database.journalDao(), signalsDao, signalsBuilder)
     }
-    val protocolEngine by lazy { ProtocolEngine(context, proactiveDao, signalsDao, aiToolRegistry) }
+    val protocolEngine: ProtocolEngine by lazy { ProtocolEngine(context, proactiveDao, signalsDao, aiToolRegistry) }
     val anomalyDetector by lazy { AnomalyDetector(context, signalsDao, nudgePolicy) }
     val predictiveEngine by lazy { PredictiveEngine(signalsDao, database.mealDao()) }
     val systemController by lazy { SystemController(context) }
 
-    val aiToolRegistry by lazy {
+    val appFunctionExecutor by lazy { AppFunctionExecutor(context) }
+    val remoteInputReplyHandler by lazy { RemoteInputReplyHandler(context) }
+    val deepLinkTeleporter by lazy { DeepLinkTeleporter(context) }
+    val executionRouter by lazy {
+        ExecutionRouter(
+            appFunctionExecutor = appFunctionExecutor,
+            remoteInputReplyHandler = remoteInputReplyHandler,
+            deepLinkTeleporter = deepLinkTeleporter
+        )
+    }
+    val crossAppIntentRouter by lazy { CrossAppIntentRouter(context) }
+    val sovereignMeshCoordinator by lazy { SovereignMeshCoordinator(context) }
+
+    val aiToolRegistry: AiToolRegistry by lazy {
         AiToolRegistry(
             tools = listOf(
                 LogMealTool(nutritionRepository, actionRecorder),
@@ -214,15 +247,23 @@ class AppContainer(private val context: Context) {
                 ReminderTool(reminderRepository),
                 AlarmTool(alarmRepository),
                 GetDayTool(signalsDao, signalsBuilder),
+                GetWeekSummaryTool(signalsDao, signalsBuilder),
                 QueryLifeTool(signalsDao, signalsBuilder),
                 SemanticSearchTool(database.journalDao(), embedder),
                 MemoryTool(database.memoryFactDao(), graphManager),
+                LogMoodTool(signalsDao, signalsBuilder),
                 FocusModeTool(systemController),
+                BluetoothControlTool(context),
+                ProtocolTool(proactiveDao) { protocolEngine },
                 EnergyForecastTool(predictiveEngine),
                 PredictProductivityTool(predictiveEngine, signalsDao),
                 CorrelationTool(signalsDao),
-                SpotifyAiTool(context),
-                WebSearchTool()
+                SpotifyAiTool(context, spotifyAuth, spotifyWebApiClient, ttsEngine),
+                WebSearchTool(),
+                NotificationTool(context, executionRouter),
+                SendMessageTool(crossAppIntentRouter),
+                ScreenAutomationTool({ aiClient }, actionLogDao),
+                SovereignMeshTool(sovereignMeshCoordinator)
             )
         )
     }
@@ -236,9 +277,15 @@ class AppContainer(private val context: Context) {
     }
 
     val memoryRetriever: MemoryRetriever by lazy { MemoryRetriever(embedder) }
-    val graphManager: GraphManager by lazy { GraphManager(memoryFactDao, embedder, memoryRetriever) { aiClient } }
-
-    val syncServer by lazy { LocalSyncServer(context) }
+    val graphManager: GraphManager by lazy {
+        GraphManager(
+            factDao = memoryFactDao,
+            embedder = embedder,
+            retriever = memoryRetriever,
+            aiClientProvider = { aiClient },
+            relationDao = memoryRelationDao
+        )
+    }
 
     val aiOrchestrator: AiOrchestrator by lazy {
         AiOrchestrator(
@@ -251,6 +298,34 @@ class AppContainer(private val context: Context) {
             chatRepository = chatRepository,
             graphManager = graphManager,
             embedder = embedder
+        )
+    }
+
+    val appController: FridayAppController by lazy {
+        FridayAppController(
+            nutritionRepository = nutritionRepository,
+            waterRepository = waterRepository,
+            healthConnectRepository = healthConnectRepository,
+            healthConnectArchiveSyncer = healthConnectArchiveSyncer,
+            todoRepository = todoRepository,
+            goalRepository = goalRepository,
+            reminderRepository = reminderRepository,
+            journalRepository = journalRepository,
+            chatRepository = chatRepository,
+            usageRepository = usageRepository,
+            settingsRepository = settingsRepository,
+            alarmRepository = alarmRepository,
+            systemController = systemController,
+            aiOrchestrator = aiOrchestrator,
+            speechRecognizer = speechRecognizer,
+            ttsEngine = ttsEngine,
+            loomDayBuilder = loomDayBuilder,
+            proactiveDao = proactiveDao,
+            protocolEngine = protocolEngine,
+            driveSyncStatusRepository = driveSyncStatusRepository,
+            sovereignMeshCoordinator = sovereignMeshCoordinator,
+            spotifyAuth = spotifyAuth,
+            graphManager = graphManager
         )
     }
 }

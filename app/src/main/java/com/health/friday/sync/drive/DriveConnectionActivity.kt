@@ -1,10 +1,14 @@
 package com.health.friday.sync.drive
 
+import android.accounts.Account
 import android.accounts.AccountManager
 import android.app.Activity
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -41,48 +45,85 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.AccountPicker
 import com.google.android.gms.common.api.Scope
 import com.health.friday.FridayApplication
 import com.health.friday.sync.cloud.AndroidCloudSyncSecurity
 import com.health.friday.sync.cloud.DriveSyncExecutionResult
 import com.health.friday.sync.cloud.DriveSyncState
+import com.health.friday.sync.cloud.DriveSyncWorker
+import com.health.friday.ui.components.fridayGlassBackdrop
 import com.health.friday.ui.theme.FRIDAYTheme
+import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.theme.FridayBorder
+import com.health.friday.ui.theme.FridayBorderBright
+import com.health.friday.ui.theme.FridayCard
+import com.health.friday.ui.theme.FridayCardLight
+import com.health.friday.ui.theme.FridayCyan
+import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayMuted
+import com.health.friday.ui.theme.FridayOrange
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRed
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridayText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // ─── Colors ──────────────────────────────────────────────────────────────────
-private val BgDark       = Color(0xFF0A0F1E)
-private val Surface1     = Color(0xFF111827)
-private val Surface2     = Color(0xFF1E293B)
-private val AccentBlue   = Color(0xFF3B82F6)
-private val AccentGreen  = Color(0xFF22C55E)
-private val AccentAmber  = Color(0xFFF59E0B)
-private val AccentRed    = Color(0xFFEF4444)
-private val TextPrimary  = Color(0xFFF1F5F9)
-private val TextSecond   = Color(0xFF94A3B8)
-private val Divider      = Color(0xFF1E293B)
+private val BgDark       : Color @Composable get() = FridayBackground
+private val Surface1     : Color @Composable get() = FridayCard
+private val Surface2     : Color @Composable get() = FridayCardLight
+private val AccentBlue   : Color @Composable get() = FridayRoyalBlue
+private val AccentGreen  : Color @Composable get() = FridayGreen
+private val AccentAmber  : Color @Composable get() = FridayOrange
+private val AccentRed    : Color @Composable get() = FridayRed
+private val TextPrimary  : Color @Composable get() = FridayText
+private val TextSecond   : Color @Composable get() = FridayMuted
+private val Divider      : Color @Composable get() = FridayBorder
 
 // ─── Screen states ───────────────────────────────────────────────────────────
 private sealed interface DriveScreen {
-    object CreateKey : DriveScreen
-    object RestoreKey : DriveScreen
+    object ConnectAccount : DriveScreen
+    data class CreateKey(val email: String, val accessToken: String?) : DriveScreen
+    data class RestoreKey(val email: String, val accessToken: String?) : DriveScreen
     data class Ready(val email: String, val lastSyncMs: Long) : DriveScreen
     data class AuthRequired(val email: String) : DriveScreen
-    data class Error(val message: String) : DriveScreen
+    data class Error(val message: String, val returnTo: DriveScreen? = null) : DriveScreen
     data class Loading(val message: String) : DriveScreen
     object ConfirmDelete : DriveScreen
 }
 
 class DriveConnectionActivity : ComponentActivity() {
 
-    private var pendingAuthCallback: ((email: String?, token: String?) -> Unit)? = null
+    private var pendingAccountCallback: ((email: String?, token: String?) -> Unit)? = null
+    private var pendingSelectedEmail: String? = null
+
+    private val accountPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val selectedEmail = if (result.resultCode == Activity.RESULT_OK) {
+            result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        } else {
+            null
+        }
+        if (selectedEmail.isNullOrBlank()) {
+            val cb = pendingAccountCallback
+            pendingAccountCallback = null
+            cb?.invoke(null, null)
+            return@registerForActivityResult
+        }
+        authorizeAccountForDrive(selectedEmail)
+    }
 
     private val authorizationLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        val callback = pendingAuthCallback
-        pendingAuthCallback = null
+        val callback = pendingAccountCallback
+        val selectedEmail = pendingSelectedEmail
+        pendingAccountCallback = null
+        pendingSelectedEmail = null
 
         if (result.resultCode != Activity.RESULT_OK) {
             callback?.invoke(null, null)
@@ -91,10 +132,12 @@ class DriveConnectionActivity : ComponentActivity() {
         try {
             val authorization = Identity.getAuthorizationClient(this)
                 .getAuthorizationResultFromIntent(result.data)
-            val accounts = AccountManager.get(this).getAccountsByType("com.google")
-            val email = accounts.firstOrNull()?.name ?: "Google Account Connected"
-            callback?.invoke(email, authorization.accessToken)
-        } catch (e: Exception) {
+            val resolvedEmail = selectedEmail
+                ?: authorization.toGoogleSignInAccount()?.email
+                ?: AccountManager.get(this).getAccountsByType("com.google").firstOrNull()?.name
+                ?: "Google Account Connected"
+            callback?.invoke(resolvedEmail, authorization.accessToken)
+        } catch (_: Exception) {
             callback?.invoke(null, null)
         }
     }
@@ -103,8 +146,28 @@ class DriveConnectionActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as FridayApplication).container
 
+        val isDark = container.settingsRepository.isDarkModeEnabled()
+        enableEdgeToEdge(
+            statusBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            },
+            navigationBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            }
+        )
+
         setContent {
-            FRIDAYTheme(darkTheme = true, dynamicColor = false) {
+            FRIDAYTheme(darkTheme = isDark, dynamicColor = false) {
                 val syncStatus by container.driveSyncStatusRepository.status.collectAsState()
                 val hasMasterKey = container.cloudSyncSecurity.hasLocalMasterKey()
 
@@ -117,15 +180,92 @@ class DriveConnectionActivity : ComponentActivity() {
                             lastSyncMs = syncStatus.lastSyncTimeMs
                         )
                     else ->
-                        DriveScreen.CreateKey
+                        DriveScreen.ConnectAccount
                 }
 
                 var screen by remember { mutableStateOf<DriveScreen>(initial) }
+                var launchedInitialPicker by remember { mutableStateOf(false) }
+
+                fun startAccountSelectionFlow() {
+                    screen = DriveScreen.Loading("Opening Google Account Picker...")
+                    chooseAndAuthorizeGoogleAccount { email, token ->
+                        if (email == null || token == null) {
+                            screen = if (container.cloudSyncSecurity.hasLocalMasterKey()) {
+                                DriveScreen.Ready(
+                                    syncStatus.accountEmail.orEmpty(),
+                                    syncStatus.lastSyncTimeMs
+                                )
+                            } else {
+                                DriveScreen.ConnectAccount
+                            }
+                            return@chooseAndAuthorizeGoogleAccount
+                        }
+
+                        val previousEmail = syncStatus.accountEmail.orEmpty()
+                        screen = DriveScreen.Loading("Checking FRIDAY vault on $email...")
+                        lifecycleScope.launch {
+                            try {
+                                if (previousEmail.isNotBlank() && !previousEmail.equals(email, ignoreCase = true)) {
+                                    container.driveSyncEngine.clearDriveCache()
+                                    container.driveSyncEngine.resetCursor()
+                                }
+                                val hasVault = container.driveSyncEngine.hasRemoteRecoveryEnvelope(token)
+                                screen = if (container.cloudSyncSecurity.hasLocalMasterKey() &&
+                                    previousEmail.equals(email, ignoreCase = true)
+                                ) {
+                                    val syncResult = withContext(Dispatchers.IO) {
+                                        container.driveSyncEngine.performSyncWithAccessToken(
+                                            this@DriveConnectionActivity,
+                                            token,
+                                            onProgress = { msg -> runOnUiThread { screen = DriveScreen.Loading(msg) } }
+                                        )
+                                    }
+                                    when (syncResult) {
+                                        is DriveSyncExecutionResult.Success -> {
+                                            container.driveSyncStatusRepository.updateStatus(
+                                                DriveSyncState.SUCCESS,
+                                                accountEmail = email
+                                            )
+                                            DriveSyncWorker.schedulePeriodic(this@DriveConnectionActivity)
+                                            DriveScreen.Ready(email, System.currentTimeMillis())
+                                        }
+                                        is DriveSyncExecutionResult.AuthRequired -> DriveScreen.AuthRequired(email)
+                                        is DriveSyncExecutionResult.TransientFailure -> DriveScreen.Error(
+                                            syncResult.cause.message ?: "Network error while syncing.",
+                                            returnTo = DriveScreen.Ready(email, syncStatus.lastSyncTimeMs)
+                                        )
+                                        is DriveSyncExecutionResult.PermanentFailure -> DriveScreen.Error(
+                                            syncResult.cause.message ?: "Sync failed.",
+                                            returnTo = DriveScreen.Ready(email, syncStatus.lastSyncTimeMs)
+                                        )
+                                    }
+                                } else if (hasVault) {
+                                    DriveScreen.RestoreKey(email = email, accessToken = token)
+                                } else {
+                                    DriveScreen.CreateKey(email = email, accessToken = token)
+                                }
+                            } catch (e: Exception) {
+                                Log.w("FridayDriveSync", "Vault check failed: ${e.message}", e)
+                                screen = DriveScreen.Error(
+                                    e.message ?: "Could not check Google Drive backup.",
+                                    returnTo = DriveScreen.ConnectAccount
+                                )
+                            }
+                        }
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    if (initial is DriveScreen.ConnectAccount && !launchedInitialPicker) {
+                        launchedInitialPicker = true
+                        startAccountSelectionFlow()
+                    }
+                }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(BgDark)
+                        .fridayGlassBackdrop()
                         .statusBarsPadding()
                         .navigationBarsPadding()
                 ) {
@@ -134,37 +274,92 @@ class DriveConnectionActivity : ComponentActivity() {
                         transitionSpec = { fadeIn() togetherWith fadeOut() }
                     ) { current ->
                         when (current) {
+                            is DriveScreen.ConnectAccount ->
+                                ConnectAccountScreen(
+                                    onConnectClick = { startAccountSelectionFlow() },
+                                    onBack = { finish() }
+                                )
+
                             is DriveScreen.CreateKey ->
                                 PassphraseScreen(
+                                    accountEmail = current.email,
                                     title    = "Set up Google Drive Sync",
-                                    subtitle = "Create your 8+ character recovery passphrase to encrypt your FRIDAY health data end-to-end.",
-                                    cta      = "Continue & Connect Google Account",
+                                    subtitle = "Create an 8+ character recovery passphrase to encrypt your FRIDAY data before uploading to Google Drive.",
+                                    cta      = "Encrypt & Sync to Google Drive",
                                     confirm  = true,
-                                    onSwitchToRestore = { screen = DriveScreen.RestoreKey },
+                                    switchLabel = "Already have a key? Restore from Drive",
+                                    onSwitchMode = { screen = DriveScreen.RestoreKey(current.email, current.accessToken) },
+                                    onChangeAccount = { startAccountSelectionFlow() },
                                     onBack   = { finish() },
                                     onSubmit = { passphrase ->
-                                        screen = DriveScreen.Loading("Opening Google Account Chooser...")
-                                        authorizeGoogle { email, token ->
-                                            if (token == null) {
-                                                screen = DriveScreen.Error("Google account selection was cancelled or failed.")
-                                                return@authorizeGoogle
-                                            }
-                                            val accountEmail = email ?: "Google Account Connected"
-                                            screen = DriveScreen.Loading("Creating key & backing up to Drive...")
+                                        val token = current.accessToken
+                                        val finishSetupWithToken: (String, String) -> Unit = { resolvedEmail, resolvedToken ->
+                                            screen = DriveScreen.Loading("Creating encryption key & backing up...")
                                             lifecycleScope.launch {
                                                 try {
+                                                    container.driveSyncStatusRepository.setAccountEmail(resolvedEmail)
                                                     withContext(Dispatchers.IO) {
-                                                        container.driveSyncEngine.backUpRecoveryKey(token, passphrase)
+                                                        container.driveSyncEngine.clearDriveCache()
+                                                        container.driveSyncEngine.resetCursor()
+                                                        container.driveSyncEngine.backUpRecoveryKey(resolvedToken, passphrase)
                                                     }
-                                                    container.driveSyncStatusRepository.updateStatus(
-                                                        state = DriveSyncState.SUCCESS,
-                                                        accountEmail = accountEmail
-                                                    )
-                                                    screen = DriveScreen.Ready(accountEmail, System.currentTimeMillis())
+                                                    val syncResult = withContext(Dispatchers.IO) {
+                                                        container.driveSyncEngine.performSyncWithAccessToken(
+                                                            this@DriveConnectionActivity,
+                                                            resolvedToken,
+                                                            onProgress = { msg -> runOnUiThread { screen = DriveScreen.Loading(msg) } }
+                                                        )
+                                                    }
+                                                    screen = when (syncResult) {
+                                                        is DriveSyncExecutionResult.Success -> {
+                                                            container.driveSyncStatusRepository.updateStatus(
+                                                                state = DriveSyncState.SUCCESS,
+                                                                accountEmail = resolvedEmail
+                                                            )
+                                                            DriveSyncWorker.schedulePeriodic(this@DriveConnectionActivity)
+                                                            DriveScreen.Ready(resolvedEmail, System.currentTimeMillis())
+                                                        }
+                                                        is DriveSyncExecutionResult.AuthRequired -> {
+                                                            DriveScreen.AuthRequired(resolvedEmail)
+                                                        }
+                                                        is DriveSyncExecutionResult.TransientFailure -> {
+                                                            DriveScreen.Error(
+                                                                "Key backed up, initial sync failed: ${syncResult.cause.message ?: "Network error"}",
+                                                                returnTo = DriveScreen.Ready(resolvedEmail, 0L)
+                                                            )
+                                                        }
+                                                        is DriveSyncExecutionResult.PermanentFailure -> {
+                                                            DriveScreen.Error(
+                                                                "Key backed up, initial sync failed: ${syncResult.cause.message ?: "Sync error"}",
+                                                                returnTo = DriveScreen.Ready(resolvedEmail, 0L)
+                                                            )
+                                                        }
+                                                    }
                                                 } catch (e: Exception) {
-                                                    screen = DriveScreen.Error(e.message ?: "Key creation failed.")
+                                                    Log.w("FridayDriveSync", "CreateKey failed: ${e.message}", e)
+                                                    screen = DriveScreen.Error(
+                                                        e.message ?: "Key creation failed.",
+                                                        returnTo = DriveScreen.CreateKey(resolvedEmail, null)
+                                                    )
                                                 } finally {
                                                     passphrase.fill('\u0000')
+                                                }
+                                            }
+                                        }
+
+                                        if (!token.isNullOrBlank()) {
+                                            finishSetupWithToken(current.email, token)
+                                        } else {
+                                            screen = DriveScreen.Loading("Authorizing ${current.email}...")
+                                            authorizeExistingOrPick(current.email) { resolvedEmail, resolvedToken ->
+                                                if (resolvedEmail == null || resolvedToken == null) {
+                                                    passphrase.fill('\u0000')
+                                                    screen = DriveScreen.Error(
+                                                        "Google Drive authorization was cancelled or failed.",
+                                                        returnTo = DriveScreen.CreateKey(current.email, null)
+                                                    )
+                                                } else {
+                                                    finishSetupWithToken(resolvedEmail, resolvedToken)
                                                 }
                                             }
                                         }
@@ -173,35 +368,84 @@ class DriveConnectionActivity : ComponentActivity() {
 
                             is DriveScreen.RestoreKey ->
                                 PassphraseScreen(
-                                    title    = "Restore existing key",
-                                    subtitle = "Enter the 8+ character passphrase created on your first device to decrypt and connect your backup.",
-                                    cta      = "Restore & Connect Google Account",
+                                    accountEmail = current.email,
+                                    title    = "Restore FRIDAY Backup",
+                                    subtitle = "Existing encrypted backup found! Enter your 8+ character recovery passphrase to unlock and sync your data.",
+                                    cta      = "Unlock & Sync Data",
                                     confirm  = false,
-                                    onSwitchToRestore = null,
-                                    onBack   = { screen = DriveScreen.CreateKey },
+                                    switchLabel = "Create a new encryption key instead",
+                                    onSwitchMode = { screen = DriveScreen.CreateKey(current.email, current.accessToken) },
+                                    onChangeAccount = { startAccountSelectionFlow() },
+                                    onBack   = { finish() },
                                     onSubmit = { passphrase ->
-                                        screen = DriveScreen.Loading("Opening Google Account Chooser...")
-                                        authorizeGoogle { email, token ->
-                                            if (token == null) {
-                                                screen = DriveScreen.Error("Google account selection was cancelled or failed.")
-                                                return@authorizeGoogle
-                                            }
-                                            val accountEmail = email ?: "Google Account Connected"
-                                            screen = DriveScreen.Loading("Restoring key from Drive...")
+                                        val token = current.accessToken
+                                        val finishRestoreWithToken: (String, String) -> Unit = { resolvedEmail, resolvedToken ->
+                                            screen = DriveScreen.Loading("Restoring key & downloading your data from Drive...")
                                             lifecycleScope.launch {
                                                 try {
+                                                    container.driveSyncStatusRepository.setAccountEmail(resolvedEmail)
                                                     withContext(Dispatchers.IO) {
-                                                        container.driveSyncEngine.restoreRecoveryKey(token, passphrase)
+                                                        container.driveSyncEngine.clearDriveCache()
+                                                        container.driveSyncEngine.resetCursor()
+                                                        container.driveSyncEngine.restoreRecoveryKey(resolvedToken, passphrase)
                                                     }
-                                                    container.driveSyncStatusRepository.updateStatus(
-                                                        state = DriveSyncState.SUCCESS,
-                                                        accountEmail = accountEmail
-                                                    )
-                                                    screen = DriveScreen.Ready(accountEmail, System.currentTimeMillis())
+                                                    val syncResult = withContext(Dispatchers.IO) {
+                                                        container.driveSyncEngine.performSyncWithAccessToken(
+                                                            this@DriveConnectionActivity,
+                                                            resolvedToken,
+                                                            onProgress = { msg -> runOnUiThread { screen = DriveScreen.Loading(msg) } }
+                                                        )
+                                                    }
+                                                    screen = when (syncResult) {
+                                                        is DriveSyncExecutionResult.Success -> {
+                                                            container.driveSyncStatusRepository.updateStatus(
+                                                                state = DriveSyncState.SUCCESS,
+                                                                accountEmail = resolvedEmail
+                                                            )
+                                                            DriveSyncWorker.schedulePeriodic(this@DriveConnectionActivity)
+                                                            DriveScreen.Ready(resolvedEmail, System.currentTimeMillis())
+                                                        }
+                                                        is DriveSyncExecutionResult.AuthRequired -> {
+                                                            DriveScreen.AuthRequired(resolvedEmail)
+                                                        }
+                                                        is DriveSyncExecutionResult.TransientFailure -> {
+                                                            DriveScreen.Error(
+                                                                "Key restored, initial sync failed: ${syncResult.cause.message ?: "Network error"}",
+                                                                returnTo = DriveScreen.Ready(resolvedEmail, 0L)
+                                                            )
+                                                        }
+                                                        is DriveSyncExecutionResult.PermanentFailure -> {
+                                                            DriveScreen.Error(
+                                                                "Key restored, initial sync failed: ${syncResult.cause.message ?: "Sync error"}",
+                                                                returnTo = DriveScreen.Ready(resolvedEmail, 0L)
+                                                            )
+                                                        }
+                                                    }
                                                 } catch (e: Exception) {
-                                                    screen = DriveScreen.Error(e.message ?: "Key restore failed. Check your passphrase.")
+                                                    Log.w("FridayDriveSync", "RestoreKey failed: ${e.message}", e)
+                                                    screen = DriveScreen.Error(
+                                                        e.message ?: "Key restore failed. Check your passphrase.",
+                                                        returnTo = DriveScreen.RestoreKey(resolvedEmail, resolvedToken)
+                                                    )
                                                 } finally {
                                                     passphrase.fill('\u0000')
+                                                }
+                                            }
+                                        }
+
+                                        if (!token.isNullOrBlank()) {
+                                            finishRestoreWithToken(current.email, token)
+                                        } else {
+                                            screen = DriveScreen.Loading("Authorizing ${current.email}...")
+                                            authorizeExistingOrPick(current.email) { resolvedEmail, resolvedToken ->
+                                                if (resolvedEmail == null || resolvedToken == null) {
+                                                    passphrase.fill('\u0000')
+                                                    screen = DriveScreen.Error(
+                                                        "Google Drive authorization was cancelled or failed.",
+                                                        returnTo = DriveScreen.RestoreKey(current.email, null)
+                                                    )
+                                                } else {
+                                                    finishRestoreWithToken(resolvedEmail, resolvedToken)
                                                 }
                                             }
                                         }
@@ -214,38 +458,51 @@ class DriveConnectionActivity : ComponentActivity() {
                                     lastSyncMs  = current.lastSyncMs.takeIf { it > 0 } ?: syncStatus.lastSyncTimeMs,
                                     syncState   = syncStatus.state,
                                     onSyncNow   = {
+                                        val knownEmail = current.email.ifBlank { syncStatus.accountEmail.orEmpty() }
                                         screen = DriveScreen.Loading("Syncing...")
-                                        authorizeGoogle { email, token ->
-                                            if (token == null) { screen = DriveScreen.AuthRequired(current.email); return@authorizeGoogle }
-                                            val accountEmail = email ?: current.email
+                                        authorizeExistingOrPick(knownEmail) { email, token ->
+                                            if (token == null) {
+                                                screen = DriveScreen.AuthRequired(knownEmail)
+                                                return@authorizeExistingOrPick
+                                            }
+                                            val accountEmail = email ?: knownEmail
+                                            if (accountEmail.contains("@")) {
+                                                container.driveSyncStatusRepository.setAccountEmail(accountEmail)
+                                            }
                                             lifecycleScope.launch {
                                                 val result = withContext(Dispatchers.IO) {
-                                                    container.driveSyncEngine.performSyncWithAccessToken(this@DriveConnectionActivity, token)
+                                                    container.driveSyncEngine.performSyncWithAccessToken(
+                                                        this@DriveConnectionActivity,
+                                                        token,
+                                                        onProgress = { msg -> runOnUiThread { screen = DriveScreen.Loading(msg) } }
+                                                    )
                                                 }
                                                 screen = when (result) {
                                                     is DriveSyncExecutionResult.Success -> {
-                                                        container.driveSyncStatusRepository.updateStatus(DriveSyncState.SUCCESS, accountEmail = accountEmail)
+                                                        container.driveSyncStatusRepository.updateStatus(
+                                                            DriveSyncState.SUCCESS,
+                                                            accountEmail = accountEmail
+                                                        )
+                                                        DriveSyncWorker.schedulePeriodic(this@DriveConnectionActivity)
                                                         DriveScreen.Ready(accountEmail, System.currentTimeMillis())
                                                     }
                                                     is DriveSyncExecutionResult.AuthRequired ->
                                                         DriveScreen.AuthRequired(accountEmail)
-                                                    else ->
-                                                        DriveScreen.Error("Sync failed. Check network connection.")
+                                                    is DriveSyncExecutionResult.TransientFailure ->
+                                                        DriveScreen.Error(
+                                                            result.cause.message ?: "Sync failed. Check network connection.",
+                                                            returnTo = DriveScreen.Ready(accountEmail, current.lastSyncMs)
+                                                        )
+                                                    is DriveSyncExecutionResult.PermanentFailure ->
+                                                        DriveScreen.Error(
+                                                            result.cause.message ?: "Sync failed.",
+                                                            returnTo = DriveScreen.Ready(accountEmail, current.lastSyncMs)
+                                                        )
                                                 }
                                             }
                                         }
                                     },
-                                    onSwitchAccount = {
-                                        screen = DriveScreen.Loading("Opening Google Account Chooser...")
-                                        authorizeGoogle { email, token ->
-                                            if (email != null && token != null) {
-                                                container.driveSyncStatusRepository.updateStatus(DriveSyncState.SUCCESS, accountEmail = email)
-                                                screen = DriveScreen.Ready(email, System.currentTimeMillis())
-                                            } else {
-                                                screen = DriveScreen.Ready(current.email, current.lastSyncMs)
-                                            }
-                                        }
-                                    },
+                                    onSwitchAccount = { startAccountSelectionFlow() },
                                     onDelete = { screen = DriveScreen.ConfirmDelete },
                                     onBack   = { finish() }
                                 )
@@ -254,20 +511,52 @@ class DriveConnectionActivity : ComponentActivity() {
                                 ReconnectScreen(
                                     email = current.email.ifBlank { "Google Account" },
                                     onReconnect = {
+                                        val knownEmail = current.email.ifBlank { syncStatus.accountEmail.orEmpty() }
                                         screen = DriveScreen.Loading("Opening Google Account Chooser...")
-                                        authorizeGoogle { email, token ->
-                                            if (token == null) { screen = DriveScreen.Error("Authorization cancelled."); return@authorizeGoogle }
-                                            val accountEmail = email ?: current.email
+                                        authorizeExistingOrPick(knownEmail, forcePickerIfBlank = true) { email, token ->
+                                            if (token == null) {
+                                                screen = DriveScreen.Error(
+                                                    "Authorization cancelled.",
+                                                    returnTo = DriveScreen.AuthRequired(knownEmail)
+                                                )
+                                                return@authorizeExistingOrPick
+                                            }
+                                            val accountEmail = email ?: knownEmail
+                                            if (accountEmail.contains("@")) {
+                                                container.driveSyncStatusRepository.setAccountEmail(accountEmail)
+                                            }
                                             lifecycleScope.launch {
                                                 val result = withContext(Dispatchers.IO) {
-                                                    container.driveSyncEngine.performSyncWithAccessToken(this@DriveConnectionActivity, token)
+                                                    container.driveSyncEngine.performSyncWithAccessToken(
+                                                        this@DriveConnectionActivity,
+                                                        token,
+                                                        onProgress = { msg -> runOnUiThread { screen = DriveScreen.Loading(msg) } }
+                                                    )
                                                 }
                                                 screen = when (result) {
                                                     is DriveSyncExecutionResult.Success -> {
-                                                        container.driveSyncStatusRepository.updateStatus(DriveSyncState.SUCCESS, accountEmail = accountEmail)
+                                                        container.driveSyncStatusRepository.updateStatus(
+                                                            DriveSyncState.SUCCESS,
+                                                            accountEmail = accountEmail
+                                                        )
+                                                        DriveSyncWorker.schedulePeriodic(this@DriveConnectionActivity)
                                                         DriveScreen.Ready(accountEmail, System.currentTimeMillis())
                                                     }
-                                                    else -> DriveScreen.Error("Reconnect failed.")
+                                                    is DriveSyncExecutionResult.TransientFailure ->
+                                                        DriveScreen.Error(
+                                                            result.cause.message ?: "Reconnect sync failed. Check network.",
+                                                            returnTo = DriveScreen.AuthRequired(accountEmail)
+                                                        )
+                                                    is DriveSyncExecutionResult.PermanentFailure ->
+                                                        DriveScreen.Error(
+                                                            result.cause.message ?: "Reconnect failed.",
+                                                            returnTo = DriveScreen.AuthRequired(accountEmail)
+                                                        )
+                                                    is DriveSyncExecutionResult.AuthRequired ->
+                                                        DriveScreen.Error(
+                                                            "Google Drive still requires authorization.",
+                                                            returnTo = DriveScreen.AuthRequired(accountEmail)
+                                                        )
                                                 }
                                             }
                                         }
@@ -281,7 +570,13 @@ class DriveConnectionActivity : ComponentActivity() {
                             is DriveScreen.Error ->
                                 ErrorScreen(
                                     message = current.message,
-                                    onRetry = { screen = if (hasMasterKey) DriveScreen.Ready("", syncStatus.lastSyncTimeMs) else DriveScreen.CreateKey },
+                                    onRetry = {
+                                        screen = current.returnTo ?: if (hasMasterKey) {
+                                            DriveScreen.Ready(syncStatus.accountEmail.orEmpty(), syncStatus.lastSyncTimeMs)
+                                        } else {
+                                            DriveScreen.ConnectAccount
+                                        }
+                                    },
                                     onBack  = { finish() }
                                 )
 
@@ -292,19 +587,23 @@ class DriveConnectionActivity : ComponentActivity() {
                                         lifecycleScope.launch {
                                             withContext(Dispatchers.IO) {
                                                 container.cloudSyncSecurity.deleteLocalKey()
+                                                container.driveSyncEngine.clearDriveCache()
+                                                container.driveSyncEngine.resetCursor()
                                                 container.driveSyncStatusRepository.clearAll()
                                             }
-                                            screen = DriveScreen.CreateKey
+                                            screen = DriveScreen.ConnectAccount
                                         }
                                     },
                                     onDeleteAll = {
+                                        val knownEmail = syncStatus.accountEmail.orEmpty()
                                         screen = DriveScreen.Loading("Deleting all Drive data...")
-                                        authorizeGoogle { _, token ->
+                                        authorizeExistingOrPick(knownEmail) { _, token ->
                                             lifecycleScope.launch {
                                                 try {
                                                     if (token != null) {
                                                         withContext(Dispatchers.IO) {
                                                             container.driveSyncEngine.deleteVaultAndLocalKey(token)
+                                                            container.driveSyncEngine.resetCursor()
                                                         }
                                                     } else {
                                                         container.cloudSyncSecurity.deleteLocalKey()
@@ -314,11 +613,16 @@ class DriveConnectionActivity : ComponentActivity() {
                                                 } finally {
                                                     container.driveSyncStatusRepository.clearAll()
                                                 }
-                                                screen = DriveScreen.CreateKey
+                                                screen = DriveScreen.ConnectAccount
                                             }
                                         }
                                     },
-                                    onCancel = { screen = DriveScreen.Ready("", syncStatus.lastSyncTimeMs) }
+                                    onCancel = {
+                                        screen = DriveScreen.Ready(
+                                            syncStatus.accountEmail.orEmpty(),
+                                            syncStatus.lastSyncTimeMs
+                                        )
+                                    }
                                 )
                         }
                     }
@@ -327,17 +631,48 @@ class DriveConnectionActivity : ComponentActivity() {
         }
     }
 
-    private fun authorizeGoogle(onResult: (email: String?, token: String?) -> Unit) {
-        pendingAuthCallback = onResult
-        val accounts = AccountManager.get(this).getAccountsByType("com.google")
-        val primaryAccount = accounts.firstOrNull()
-        val accountName = primaryAccount?.name ?: "Google Account Connected"
+    private fun chooseAndAuthorizeGoogleAccount(
+        onResult: (email: String?, token: String?) -> Unit
+    ) {
+        pendingAccountCallback = onResult
+        pendingSelectedEmail = null
+        val pickerIntent = AccountPicker.newChooseAccountIntent(
+            AccountPicker.AccountChooserOptions.Builder()
+                .setAllowableAccountsTypes(listOf("com.google"))
+                .setAlwaysShowAccountPicker(true)
+                .setTitleOverrideText("Choose a Google account for FRIDAY")
+                .build()
+        )
+        try {
+            accountPickerLauncher.launch(pickerIntent)
+        } catch (_: Exception) {
+            authorizeAccountForDrive(null)
+        }
+    }
 
+    private fun authorizeExistingOrPick(
+        knownEmail: String?,
+        forcePickerIfBlank: Boolean = false,
+        onResult: (email: String?, token: String?) -> Unit
+    ) {
+        val cleanEmail = knownEmail?.takeIf { it.contains("@") }
+        if (cleanEmail != null) {
+            pendingAccountCallback = onResult
+            authorizeAccountForDrive(cleanEmail)
+        } else if (forcePickerIfBlank) {
+            chooseAndAuthorizeGoogleAccount(onResult)
+        } else {
+            chooseAndAuthorizeGoogleAccount(onResult)
+        }
+    }
+
+    private fun authorizeAccountForDrive(selectedEmail: String?) {
+        pendingSelectedEmail = selectedEmail
         val requestBuilder = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
 
-        if (primaryAccount != null) {
-            requestBuilder.setAccount(primaryAccount)
+        if (!selectedEmail.isNullOrBlank() && selectedEmail.contains("@")) {
+            requestBuilder.setAccount(Account(selectedEmail, "com.google"))
         }
 
         val request = requestBuilder.build()
@@ -348,22 +683,29 @@ class DriveConnectionActivity : ComponentActivity() {
                 if (result.hasResolution()) {
                     val pi = result.pendingIntent
                     if (pi == null) {
-                        val callback = pendingAuthCallback
-                        pendingAuthCallback = null
+                        val callback = pendingAccountCallback
+                        pendingAccountCallback = null
+                        pendingSelectedEmail = null
                         callback?.invoke(null, null)
                     } else {
                         authorizationLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
                     }
                 } else {
                     val token = result.accessToken?.takeIf { it.isNotBlank() }
-                    val callback = pendingAuthCallback
-                    pendingAuthCallback = null
-                    callback?.invoke(accountName, token)
+                    val resolvedEmail = selectedEmail
+                        ?: result.toGoogleSignInAccount()?.email
+                        ?: AccountManager.get(this).getAccountsByType("com.google").firstOrNull()?.name
+                        ?: "Google Account Connected"
+                    val callback = pendingAccountCallback
+                    pendingAccountCallback = null
+                    pendingSelectedEmail = null
+                    callback?.invoke(resolvedEmail, token)
                 }
             }
             .addOnFailureListener {
-                val callback = pendingAuthCallback
-                pendingAuthCallback = null
+                val callback = pendingAccountCallback
+                pendingAccountCallback = null
+                pendingSelectedEmail = null
                 callback?.invoke(null, null)
             }
     }
@@ -391,12 +733,43 @@ private fun ScreenShell(
 }
 
 @Composable
+private fun ConnectAccountScreen(
+    onConnectClick: () -> Unit,
+    onBack: () -> Unit
+) {
+    ScreenShell(onBack = onBack) {
+        Spacer(Modifier.height(32.dp))
+        Text(
+            "Connect Google Drive",
+            color = TextPrimary,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Choose a Google account on this device to back up and sync all your FRIDAY data across phones and your Windows PC. Everything is end-to-end encrypted before leaving your device.",
+            color = TextSecond,
+            fontSize = 14.sp,
+            lineHeight = 20.sp
+        )
+        Spacer(Modifier.height(32.dp))
+        FridayPrimaryButton(
+            label = "Connect with Google",
+            onClick = onConnectClick
+        )
+    }
+}
+
+@Composable
 private fun PassphraseScreen(
+    accountEmail: String,
     title: String,
     subtitle: String,
     cta: String,
     confirm: Boolean,
-    onSwitchToRestore: (() -> Unit)?,
+    switchLabel: String?,
+    onSwitchMode: (() -> Unit)?,
+    onChangeAccount: () -> Unit,
     onBack: () -> Unit,
     onSubmit: (CharArray) -> Unit
 ) {
@@ -411,11 +784,36 @@ private fun PassphraseScreen(
     val canGo  = keyOk && confOk
 
     ScreenShell(onBack = onBack) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+        if (accountEmail.isNotBlank()) {
+            Surface(
+                color = Surface1,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Divider, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Google Account", color = TextSecond, fontSize = 11.sp)
+                        Text(accountEmail, color = AccentGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = onChangeAccount) {
+                        Text("Change", color = AccentBlue, fontSize = 12.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
         Text(title, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(subtitle, color = TextSecond, fontSize = 14.sp, lineHeight = 20.sp)
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
 
         FridayTextField(
             value         = key,
@@ -438,24 +836,24 @@ private fun PassphraseScreen(
             )
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
         FridayPrimaryButton(
             label   = cta,
             enabled = canGo,
             onClick = { onSubmit(key.toCharArray()) }
         )
 
-        if (onSwitchToRestore != null) {
+        if (onSwitchMode != null && !switchLabel.isNullOrBlank()) {
             Spacer(Modifier.height(12.dp))
             TextButton(
-                onClick = onSwitchToRestore,
+                onClick = onSwitchMode,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
-                Text("Already have a key? Restore from Drive", color = AccentBlue, fontSize = 13.sp)
+                Text(switchLabel, color = AccentBlue, fontSize = 13.sp)
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             "Write this down. FRIDAY cannot recover your passphrase.",
             color = TextSecond,
@@ -494,11 +892,11 @@ private fun ReadyScreen(
         Text("Drive Sync Active", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
 
-        // Google Play Store style Account Card
+        // Account Card
         Surface(
             color = Surface1,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().border(1.dp, Divider, RoundedCornerShape(18.dp))
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, Divider, RoundedCornerShape(24.dp))
         ) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -509,12 +907,12 @@ private fun ReadyScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(AccentBlue.copy(alpha = 0.2f)),
+                            .background(AccentBlue.copy(alpha = 0.25f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = email.take(1).uppercase().ifBlank { "G" },
-                            color = AccentBlue,
+                            color = FridayCyan,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -558,15 +956,20 @@ private fun ReadyScreen(
 
         if (isSyncing) {
             Spacer(Modifier.height(12.dp))
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = AccentBlue)
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                color = FridayCyan,
+                trackColor = Surface2
+            )
         }
 
         Spacer(Modifier.height(12.dp))
 
         OutlinedButton(
             onClick = onSwitchAccount,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(50),
+            border = androidx.compose.foundation.BorderStroke(1.dp, FridayBorderBright),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
         ) {
             Icon(Icons.Default.SwitchAccount, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -607,9 +1010,12 @@ private fun ReconnectScreen(email: String, onReconnect: () -> Unit, onBack: () -
         Text("Reconnect Required", color = TextPrimary, fontSize = 22.sp,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(8.dp))
-        Text("Your Google Drive authorization has expired. Re-authenticate to resume background sync.",
+        Text(
+            if (email.contains("@")) "Google Drive authorization for $email expired. Re-authenticate to resume sync."
+            else "Your Google Drive authorization has expired. Re-authenticate to resume background sync.",
             color = TextSecond, fontSize = 14.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.align(Alignment.CenterHorizontally))
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
         Spacer(Modifier.height(40.dp))
         FridayPrimaryButton(label = "Sign in with Google", onClick = onReconnect)
     }
@@ -619,8 +1025,8 @@ private fun ReconnectScreen(email: String, onReconnect: () -> Unit, onBack: () -
 private fun LoadingScreen(message: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            CircularProgressIndicator(color = AccentBlue)
-            Text(message, color = TextSecond, fontSize = 14.sp)
+            CircularProgressIndicator(color = FridayCyan)
+            Text(message, color = TextSecond, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
         }
     }
 }
@@ -708,10 +1114,12 @@ private fun FridayPrimaryButton(label: String, onClick: () -> Unit, enabled: Boo
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(52.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
             containerColor = AccentBlue,
-            disabledContainerColor = Surface2
+            contentColor = FridayPureWhite,
+            disabledContainerColor = Surface2,
+            disabledContentColor = TextSecond
         )
     ) {
         Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -733,6 +1141,7 @@ private fun FridayTextField(
             value         = value,
             onValueChange = onValueChange,
             modifier      = Modifier.fillMaxWidth(),
+            shape         = RoundedCornerShape(18.dp),
             label         = { Text(label, fontSize = 13.sp) },
             singleLine    = true,
             isError       = isError,
@@ -750,12 +1159,12 @@ private fun FridayTextField(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor       = TextPrimary,
                 unfocusedTextColor     = TextPrimary,
-                focusedBorderColor     = AccentBlue,
+                focusedBorderColor     = FridayCyan,
                 unfocusedBorderColor   = Divider,
                 errorBorderColor       = AccentRed,
                 focusedContainerColor  = Surface1,
                 unfocusedContainerColor= Surface1,
-                focusedLabelColor      = AccentBlue,
+                focusedLabelColor      = FridayCyan,
                 unfocusedLabelColor    = TextSecond
             )
         )

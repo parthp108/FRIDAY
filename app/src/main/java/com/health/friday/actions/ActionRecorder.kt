@@ -113,6 +113,31 @@ class ActionRecorder(
         result
     }
 
+    suspend fun executeOutcome(
+        toolName: String,
+        arguments: Map<String, String>,
+        block: suspend () -> com.health.friday.ai.AiToolOutcome
+    ): com.health.friday.ai.AiToolOutcome = mutex.withLock {
+
+        pending = null
+
+        val outcome = try {
+            block()
+        } catch (e: Throwable) {
+            pending = null
+            throw e
+        }
+
+        val inverse = pending
+        pending = null
+
+        if (outcome is com.health.friday.ai.AiToolOutcome.Success && inverse != null) {
+            record(toolName, arguments, inverse)
+        }
+
+        outcome
+    }
+
     private suspend fun record(
         toolName: String,
         arguments: Map<String, String>,

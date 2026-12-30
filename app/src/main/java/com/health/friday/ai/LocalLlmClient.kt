@@ -3,7 +3,10 @@ package com.health.friday.ai
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.net.Uri
 import android.os.Debug
+import android.os.Environment
+import android.provider.OpenableColumns
 import android.util.Log
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
@@ -73,42 +76,125 @@ class LocalLlmClient(
         @Volatile
         private var live: LocalLlmClient? = null
 
+        fun clearCachedModelFile() {
+            cachedModelFile = null
+        }
+
         fun getModelFile(context: Context): File? {
-            cachedModelFile?.let { if (it.exists() && it.canRead()) return it }
+            val mediaPipeExtensions = listOf(".bin", ".task")
+            val validExtensions = listOf(".bin", ".task", ".gguf")
 
-            val dirs = listOfNotNull(
-                context.getExternalFilesDir(null),
-                context.filesDir,
-                File("/sdcard/Download"),
-                File("/sdcard/Downloads"),
-                File("/sdcard")
-            ).filter { it.exists() && it.isDirectory }
+            fun isMediaPipeModel(file: File) = file.isFile && file.canRead() &&
+                    mediaPipeExtensions.any { file.name.endsWith(it, ignoreCase = true) }
 
-            val validExtensions = listOf(".bin", ".task")
-
-            fun isModel(file: File) = file.isFile && file.canRead() &&
+            fun isAnyModel(file: File) = file.isFile && file.canRead() &&
                     validExtensions.any { file.name.endsWith(it, ignoreCase = true) }
 
-            // 1. A Qwen model file wins.
+            cachedModelFile?.let {
+                if (it.exists() && it.canRead() && isMediaPipeModel(it)) return it
+            }
+
+            val customPath = SettingsRepository(context).getCustomLocalModelPath()
+            if (!customPath.isNullOrBlank()) {
+                val customFile = File(customPath)
+                if (customFile.exists() && customFile.canRead() && isMediaPipeModel(customFile)) {
+                    cachedModelFile = customFile
+                    return customFile
+                }
+            }
+
+            val extStorage = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+            val dirs = listOfNotNull(
+                context.getExternalFilesDir(null),
+                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                context.filesDir,
+                extStorage?.let { File(it, "Download") },
+                extStorage?.let { File(it, "Downloads") },
+                extStorage
+            ).filter { it.exists() && it.isDirectory }
+
+            // 1. Prefer MediaPipe task/bin models first (sub-1B / Qwen / SmolLM first).
             for (dir in dirs) {
                 val match = dir.listFiles()?.firstOrNull {
-                    isModel(it) && it.name.contains("qwen", ignoreCase = true)
-                }
+                    isMediaPipeModel(it) && (
+                        it.name.contains("0.5b", ignoreCase = true) ||
+                        it.name.contains("qwen", ignoreCase = true) ||
+                        it.name.contains("smollm", ignoreCase = true)
+                    )
+                } ?: dir.listFiles()?.firstOrNull { isMediaPipeModel(it) }
                 if (match != null) {
                     cachedModelFile = match
+                    SettingsRepository(context).saveCustomLocalModelPath(match.absolutePath)
                     return match
                 }
             }
 
-            // 2. Otherwise any MediaPipe LLM file (Gemma, Llama...).
+            // Fallback to custom file or any model file (e.g. .gguf) if no .task/.bin exists
+            if (!customPath.isNullOrBlank()) {
+                val customFile = File(customPath)
+                if (customFile.exists() && customFile.canRead()) {
+                    cachedModelFile = customFile
+                    return customFile
+                }
+            }
+
             for (dir in dirs) {
-                val match = dir.listFiles()?.firstOrNull { isModel(it) }
+                val match = dir.listFiles()?.firstOrNull { isAnyModel(it) }
                 if (match != null) {
                     cachedModelFile = match
                     return match
                 }
             }
             return null
+        }
+
+        fun importModelUri(context: Context, uri: Uri): File? {
+            return try {
+                if (uri.scheme == "file") {
+                    val path = uri.path
+                    if (!path.isNullOrBlank()) {
+                        val file = File(path)
+                        if (file.exists() && file.canRead()) {
+                            SettingsRepository(context).saveCustomLocalModelPath(file.absolutePath)
+                            clearCachedModelFile()
+                            return file
+                        }
+                    }
+                }
+
+                val contentResolver = context.contentResolver
+                var fileName = "Qwen3-1.7B-Q4_K_M.gguf"
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex >= 0) {
+                            val name = cursor.getString(nameIndex)
+                            if (!name.isNullOrBlank()) {
+                                fileName = name
+                            }
+                        }
+                    }
+                }
+
+                val destDir = context.getExternalFilesDir(null) ?: context.filesDir
+                val destFile = File(destDir, fileName)
+
+                contentResolver.openInputStream(uri)?.use { input ->
+                    destFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+
+                if (destFile.exists() && destFile.length() > 0) {
+                    SettingsRepository(context).saveCustomLocalModelPath(destFile.absolutePath)
+                    clearCachedModelFile()
+                    destFile
+                } else null
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to import model URI $uri: ${e.message}", e)
+                null
+            }
         }
 
         /** Called from FridayApplication when Android reports memory pressure. */
@@ -247,8 +333,8 @@ class LocalLlmClient(
                 val modelFile = getModelFile(appContext)
                 if (modelFile == null) {
                     initializationError =
-                        "No local model file found. Put a Qwen .task/.bin file in " +
-                                "${appContext.getExternalFilesDir(null)?.absolutePath}/ or /sdcard/Download/"
+                        "No local model file found. Put qwen3-1.7B-q4_k_m.task in " +
+                                "${appContext.getExternalFilesDir(null)?.absolutePath}/ or Download folder"
                     Log.e(TAG, initializationError!!)
                     return@withContext null
                 }
@@ -259,6 +345,12 @@ class LocalLlmClient(
                 }
 
                 val lowerName = modelFile.name.lowercase()
+                if (lowerName.endsWith(".gguf")) {
+                    initializationError = "File '${modelFile.name}' is in GGUF format (.gguf). Android MediaPipe engine requires a converted MediaPipe model file (.task or .bin, e.g. qwen3-1.7b-q4_k_m.task)."
+                    Log.e(TAG, initializationError!!)
+                    return@withContext null
+                }
+
                 template = if (lowerName.contains("qwen")) Template.QWEN else Template.GEMMA
                 noThink = lowerName.contains("qwen3") || lowerName.contains("qwen-3")
 
@@ -293,8 +385,13 @@ class LocalLlmClient(
                     }
                 }
 
-                initializationError = "Could not load ${modelFile.name}: " +
-                        (lastError?.message ?: lastError?.javaClass?.simpleName ?: "unknown error")
+                val rawMsg = lastError?.message ?: lastError?.javaClass?.simpleName ?: "unknown error"
+                val cleanReason = if (rawMsg.contains("RET_CHECK failure") || rawMsg.contains("building tflite model")) {
+                    "Incompatible model format for Android MediaPipe. Please use a .task or .bin MediaPipe model file."
+                } else {
+                    rawMsg
+                }
+                initializationError = "Could not load ${modelFile.name}: $cleanReason"
                 Log.e(TAG, initializationError!!, lastError)
                 null
             }
@@ -337,8 +434,9 @@ class LocalLlmClient(
             )
 
         val followUp = messages.lastOrNull()?.role == "tool"
+        val disableTools = followUp || aiContext.section.startsWith("journal", ignoreCase = true)
         val userText = messages.lastOrNull { it.role == "user" }?.content.orEmpty()
-        val tools = if (followUp) emptyList() else selectTools(userText)
+        val tools = if (disableTools) emptyList() else selectTools(userText)
 
         val prompt = buildPrompt(messages, aiContext, tools, followUp)
         if (BuildConfig.DEBUG) {
@@ -363,7 +461,7 @@ class LocalLlmClient(
         Log.i(TAG, "Generated ${raw.length} chars in ${System.currentTimeMillis() - started} ms")
         if (BuildConfig.DEBUG) Log.d(TAG, "Raw output: $raw")
 
-        return parseResponse(raw, followUp)
+        return parseResponse(raw, disableTools, tools)
     }
 
     private suspend fun revealText(text: String, onPartial: (String) -> Unit) {
@@ -395,10 +493,12 @@ class LocalLlmClient(
                 listOf("get_day", "query_life", "get_correlation", "predict_energy", "predict_productivity"),
         rx("remember|forget|journal|memory") to
                 listOf("manage_memory", "search_journal"),
-        rx("weather|temperature|news|release|latest|current|score|who is|when does") to
+        rx("weather|temperature|news|release|latest|current|score|who|what|when|where|why|how|tell me|explain|movie|film|actor|character|mcu|marvel|dc|series|show|book|history|science|person|people|search|lookup") to
                 listOf("web_search"),
         rx("focus|dnd|do not disturb") to
                 listOf("start_focus_mode"),
+        rx("protocol|protocols|automation|automations|automate|rule|rules") to
+                listOf("manage_protocols", "start_focus_mode"),
         rx("play|spotify|song|music") to
                 listOf("play_spotify_music")
     )
@@ -471,12 +571,18 @@ class LocalLlmClient(
         bioCap: Int,
         toolCap: Int
     ): String = buildString {
-        append("You are FRIDAY, the user's personal assistant inside their phone.\n")
+        append("You are FRIDAY, the user's sharp and loyal personal assistant inside their phone.\n")
         append(FridayPersona.timeLine()).append('\n')
         append(FridayPersona.compactRules()).append('\n')
 
         val bio = extractBio(aiContext.summary, bioCap)
-        if (bio.isNotBlank()) append("Context (do not recite unless asked): ").append(bio).append('\n')
+        if (bio.isNotBlank()) {
+            if (bio.contains("[LIVE INTERNET SEARCH RESULTS]") || bio.contains("[ENCYCLOPEDIA KNOWLEDGE]")) {
+                append("\nUSE THESE FACTUAL INTERNET SEARCH RESULTS TO ANSWER:\n").append(bio).append("\n\n")
+            } else {
+                append("Context (do not recite unless asked): ").append(bio).append('\n')
+            }
+        }
 
         if (followUp) {
             append("A tool just ran. Use ONLY the tool result below. In 1-2 sentences say what was done or what failed. ")
@@ -495,7 +601,8 @@ class LocalLlmClient(
             append("\nTOOLS:\n").append(toolLines)
             append("(? = optional)\n")
             append("To use a tool, reply with ONLY this JSON and nothing else: ")
-            append("{\"name\":\"TOOL\",\"arguments\":{\"param\":\"value\"}}\n")
+            val exampleName = tools.firstOrNull()?.name ?: "tool_name"
+            append("{\"name\":\"").append(exampleName).append("\",\"arguments\":{\"param\":\"value\"}}\n")
             append("Several actions: {\"tool_calls\":[{...},{...}]}\n")
             append("Pass the user's own words as the text argument. Never invent numbers. ")
             append("If no tool fits, answer in plain text.")
@@ -505,15 +612,17 @@ class LocalLlmClient(
     }
 
     /**
-     * Pulls only the useful facts out of the orchestrator's context block. The orchestrator
-     * currently embeds a whole persona in there; we want just the bullet facts.
+     * Pulls useful facts or internet search results out of the context block.
      */
     private fun extractBio(summary: String, cap: Int): String {
         if (summary.isBlank() || cap <= 0) return ""
+        if (summary.contains("[LIVE INTERNET SEARCH RESULTS]") || summary.contains("[ENCYCLOPEDIA KNOWLEDGE]")) {
+            return summary.replace(Regex("\\s+"), " ").trim().take(cap.coerceAtLeast(800))
+        }
         val facts = summary.substringBefore("[ADDITIONAL CONTEXT]")
             .lines()
             .map { it.trim() }
-            .filter { it.startsWith("- ") && !it.endsWith(":") && !it.contains("Unknown") }
+            .filter { it.startsWith("- ") && !it.contains("Unknown") }
             .map { it.removePrefix("- ") }
         val additional = summary.substringAfter("[ADDITIONAL CONTEXT]", "")
             .replace(Regex("\\s+"), " ").trim()
@@ -576,7 +685,7 @@ class LocalLlmClient(
     // Output parsing
     // ---------------------------------------------------------------------------------
 
-    private fun parseResponse(rawOutput: String, followUp: Boolean): AiResponse {
+    private fun parseResponse(rawOutput: String, followUp: Boolean, activeTools: List<AiTool> = emptyList()): AiResponse {
         var cleaned = rawOutput
             .replace("```json", "", ignoreCase = true)
             .replace("```", "")
@@ -595,13 +704,22 @@ class LocalLlmClient(
             }.trim()
         }
 
+        // Strip canned robotic AI disclaimers so FRIDAY speaks directly as FRIDAY
+        cleaned = cleaned
+            .replace(Regex("^(As an AI (language model|assistant)?,?\\s*(I don't have personal opinions|I cannot feel|I don't have feelings)?,?\\s*(but|however)?\\s*)+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(As an AI,?\\s*)+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(I don't have personal opinions,?\\s*(but|however)?\\s*)+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^[^a-zA-Z0-9\"'{\\[]+\\s*"), "")
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }
+            .trim()
+
         if (cleaned.isEmpty()) return AiResponse(message = "LOCAL_LLM_ERROR: empty output")
 
         if (cleaned.startsWith("{")) {
             val json = parseJsonLoosely(cleaned)
                 ?: return AiResponse(message = "LOCAL_LLM_ERROR: could not parse model JSON")
 
-            val calls = extractToolCalls(json)
+            val calls = extractToolCalls(json, activeTools)
             if (calls.isNotEmpty()) {
                 return AiResponse(message = "", toolCalls = calls.take(MAX_CALLS_PER_REPLY))
             }
@@ -610,7 +728,7 @@ class LocalLlmClient(
                 return AiResponse(message = "I don't have a tool for that yet.")
             }
             val message = json.optString("message").trim()
-            if (message.isNotEmpty()) return AiResponse(message = message)
+            if (message.isNotEmpty()) return AiResponse(message = message.replace("\\n", "\n").replace("\\r", "\r"))
             return AiResponse(message = "LOCAL_LLM_ERROR: unexpected JSON shape")
         }
 
@@ -618,10 +736,11 @@ class LocalLlmClient(
             return AiResponse(message = "LOCAL_LLM_ERROR: tool call in follow-up")
         }
 
-        return AiResponse(message = cleaned.take(2500))
+        val formattedText = cleaned.replace("\\n", "\n").replace("\\r", "\r")
+        return AiResponse(message = formattedText.take(2500))
     }
 
-    private fun extractToolCalls(root: JSONObject): List<AiToolCall> {
+    private fun extractToolCalls(root: JSONObject, activeTools: List<AiTool>): List<AiToolCall> {
         val items = mutableListOf<JSONObject>()
         val array: JSONArray? = root.optJSONArray("tool_calls")
         if (array != null) {
@@ -633,8 +752,14 @@ class LocalLlmClient(
         val seen = HashSet<String>()
         val calls = mutableListOf<AiToolCall>()
         for (item in items) {
-            val name = item.optString("name").trim()
-            if (name.isEmpty() || toolRegistry.getTool(name) == null) continue
+            var name = item.optString("name").trim()
+            if (toolRegistry.getTool(name) == null) {
+                if ((name.equals("TOOL", ignoreCase = true) || name.equals("tool_name", ignoreCase = true)) && activeTools.size == 1) {
+                    name = activeTools.first().name
+                } else {
+                    continue
+                }
+            }
 
             val argsObject = item.optJSONObject("arguments") ?: item.optJSONObject("args") ?: JSONObject()
             val args = mutableMapOf<String, String>()

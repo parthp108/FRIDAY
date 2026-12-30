@@ -8,6 +8,10 @@ import com.health.friday.shared.sync.cloud.SyncOperation
 import com.health.friday.shared.sync.cloud.SyncOperationType
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.runBlocking
+import com.health.friday.desktop.sync.drive.DesktopDriveFile
+import com.health.friday.desktop.sync.drive.DesktopDriveVaultClient
+import com.health.friday.shared.sync.cloud.E2EE_MAGIC_HEADER_V2
+import com.health.friday.shared.sync.cloud.EncryptedSyncPayload
 import kotlinx.serialization.json.put
 import java.nio.file.Files
 import kotlin.test.Test
@@ -186,6 +190,66 @@ class DesktopCloudSyncStoreTest {
         assertTrue(tombstone.isDeleted)
         assertEquals(null, tombstone.payloadJson)
         assertNotNull(tombstone.hlc)
+    }
+
+    @Test
+    fun corruptStateFileIsBackedUpAndNotifiedInsteadOfSilentlyWiped() {
+        val directory = Files.createTempDirectory("friday-desktop-corrupt-sync")
+        try {
+            val statePath = directory.resolve("state.dpapi")
+            Files.writeString(statePath, "{not-valid-sync-state")
+            val fileStore = DpapiFileStore(statePath, TestDpapiProtector())
+            var notifiedMessage: String? = null
+
+            val store = DesktopCloudSyncStore(
+                deviceId = "desktop-node",
+                fileStore = fileStore,
+                onStateCorrupted = { msg -> notifiedMessage = msg }
+            )
+
+            assertTrue(store.snapshotEntities().isEmpty())
+            assertNotNull(notifiedMessage)
+            val backups = Files.list(directory).use { stream ->
+                stream.filter { it.fileName.toString().contains(".corrupt-") }.count()
+            }
+            assertEquals(1L, backups)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun foreignSyncKeyThrowsTypedException_andCanonicalVaultFolderSelectedDeterministically() {
+        val security = DesktopCloudSyncSecurity()
+        val (localKey, _) = security.createNewMasterKey("passphrase-123".toCharArray())
+        val (foreignKey, _) = security.createNewMasterKey("other-passphrase-123".toCharArray())
+        try {
+            val batch = SyncBatch(
+                batchId = "batch-foreign",
+                originDeviceId = "other-node",
+                createdAtMs = 1_700_000_000_000L,
+                operations = listOf(mealUpsert("other-node", HlcTimestamp(1_700_000_000_000, 0, "other-node").encode(), "op-f"))
+            )
+            val foreignPayload: EncryptedSyncPayload = security.encryptBatch(batch, foreignKey)
+            assertEquals(E2EE_MAGIC_HEADER_V2, foreignPayload.magicHeader)
+
+            assertFailsWith<DesktopForeignSyncKeyException> {
+                security.decryptBatch(foreignPayload, localKey)
+            }
+        } finally {
+            localKey.destroy()
+            foreignKey.destroy()
+        }
+
+        val vaultClient = DesktopDriveVaultClient()
+        val picked = vaultClient.selectCanonicalVaultFolder(
+            listOf(
+                DesktopDriveFile(id = "v2", name = "FRIDAY_Vault", createdTime = "2026-12-03T00:00:00Z", fridayApp = "FRIDAY"),
+                DesktopDriveFile(id = "v0", name = "FRIDAY_Vault", createdTime = "2026-12-01T00:00:00Z", fridayApp = null),
+                DesktopDriveFile(id = "v1", name = "FRIDAY_Vault", createdTime = "2026-12-02T00:00:00Z", fridayApp = "FRIDAY")
+            )
+        )
+        assertEquals("v1", picked?.id)
     }
 
     private fun mealUpsert(

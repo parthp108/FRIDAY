@@ -93,10 +93,17 @@ internal class AndroidKeystoreMasterKeyVault(
         val iv = Base64.getDecoder().decode(ivBase64)
         val ciphertext = Base64.getDecoder().decode(ciphertextBase64)
         require(iv.size == GCM_IV_BYTES) { "Invalid local Keystore IV length" }
-        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-        cipher.updateAAD(aad)
-        return cipher.doFinal(ciphertext)
+        return try {
+            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.updateAAD(aad)
+            cipher.doFinal(ciphertext)
+        } catch (e: java.security.GeneralSecurityException) {
+            throw IllegalStateException(
+                "Local FRIDAY Keystore key could not decrypt stored sync key material. Reset or restore using your recovery passphrase.",
+                e
+            )
+        }
     }
 
     private fun getOrCreateKeystoreKey(): SecretKey {

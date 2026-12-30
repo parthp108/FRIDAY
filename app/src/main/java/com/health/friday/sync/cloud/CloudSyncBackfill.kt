@@ -43,6 +43,10 @@ class CloudSyncBackfill(
             enqueueHealthRecords()
         }
 
+        val reminderCount = runStage(STAGE_REMINDERS) {
+            enqueueReminders()
+        }
+
         return CloudSyncBackfillReport(
             meals = mealCount,
             waterEntries = waterCount,
@@ -50,7 +54,8 @@ class CloudSyncBackfill(
             goals = goalCount,
             journalEntries = journalCount,
             dailySignals = dailySignalCount,
-            healthRecords = healthRecordCount
+            healthRecords = healthRecordCount,
+            reminders = reminderCount
         )
     }
 
@@ -260,6 +265,28 @@ class CloudSyncBackfill(
         const val STAGE_JOURNAL = "journal_v1"
         const val STAGE_DAILY_SIGNALS = "daily_signals_v1"
         const val STAGE_HEALTH_RECORDS = "health_records_v1"
+        const val STAGE_REMINDERS = "reminders_v1"
+    }
+
+    private suspend fun enqueueReminders(): Int {
+        val dao = database.reminderDao()
+        val candidates = dao.getUnsyncedSyncIds().map { id ->
+            CloudSyncBatchMutation(
+                entityType = CloudSyncEntityTypes.REMINDER,
+                entityId = id,
+                shouldWrite = { dao.getBySyncId(id)?.syncHlc == null },
+                mutation = { hlc ->
+                    val current = requireNotNull(dao.getBySyncId(id)) {
+                        "Reminder $id disappeared during cloud backfill"
+                    }
+                    check(current.syncHlc == null) { "Reminder $id was already cloud-stamped" }
+                    val updated = current.copy(syncHlc = hlc)
+                    dao.update(updated)
+                    updated.toCloudSyncPayload()
+                }
+            )
+        }
+        return commit(candidates)
     }
 }
 
@@ -270,8 +297,9 @@ data class CloudSyncBackfillReport(
     val goals: Int,
     val journalEntries: Int,
     val dailySignals: Int,
-    val healthRecords: Int
+    val healthRecords: Int,
+    val reminders: Int = 0
 ) {
     val totalRecords: Int
-        get() = meals + waterEntries + todos + goals + journalEntries + dailySignals + healthRecords
+        get() = meals + waterEntries + todos + goals + journalEntries + dailySignals + healthRecords + reminders
 }

@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.health.friday.FridayApplication
+import com.health.friday.ui.liveupdate.FridayLiveUpdateManager
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -40,11 +41,20 @@ class ProactiveBedtimeJournalWorker(
 
         if (!hasEntryToday) {
             val nudgeId = container.nudgePolicy.recordNudge(NUDGE_TYPE)
-            ProactiveVoiceActivity.launch(
-                context = context,
-                message = "Hey boss, it's bedtime and time to wind down for sleep. Should we get ready for sleep?",
+            val appContext = context.applicationContext
+            val prompt = "Time to wind down for sleep. Capture a quick reflection before bed?"
+
+            FridayLiveUpdateManager.postAiFocusLiveUpdate(
+                context = appContext,
+                notificationId = FridayLiveUpdateManager.NOTIF_ID_BEDTIME,
+                title = "Bedtime Wind-Down",
+                subtitle = "Evening Journal",
+                message = prompt,
+                shortCriticalText = "SLEEP",
+                progress = null,
                 nudgeType = NUDGE_TYPE,
-                nudgeId = nudgeId
+                nudgeId = nudgeId,
+                speakText = prompt
             )
         }
 

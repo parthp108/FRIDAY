@@ -14,17 +14,31 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.health.friday.MainActivity
 import com.health.friday.assistant.FridayVoiceInteractionService
+import com.health.friday.os.core.CoreOrchestratorBridge
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
 class FridayAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val TAG = "FridayAccessibility"
+        private const val CONTEXT_PUSH_INTERVAL_MS = 600L
+
+        @Volatile
         private var instance: FridayAccessibilityService? = null
 
         fun getInstance(): FridayAccessibilityService? = instance
+
+        fun isConnected(): Boolean = instance != null
 
         fun lockScreen(): Boolean {
             val svc = instance ?: return false
@@ -37,22 +51,58 @@ class FridayAccessibilityService : AccessibilityService() {
     // Maps distilled element IDs [1..N] to live view references for deterministic clicking
     private val activeNodeMap = ConcurrentHashMap<Int, AccessibilityNodeInfo>()
     private var lastEventTimestamp = System.currentTimeMillis()
+    private val lastContextPushMs = AtomicLong(0L)
+    private var coreBridge: CoreOrchestratorBridge? = null
+    private var serviceScope: CoroutineScope? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        coreBridge = CoreOrchestratorBridge(applicationContext).also { it.bindCoreService() }
+        Log.i(TAG, "FridayAccessibilityService connected and bound to CoreOrchestratorBridge")
     }
 
     override fun onDestroy() {
-        if (instance == this) {
+        if (instance === this) {
             instance = null
         }
+        runCatching { coreBridge?.unbind() }
+        coreBridge = null
+        serviceScope?.cancel()
+        serviceScope = null
         super.onDestroy()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        lastEventTimestamp = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        lastEventTimestamp = now
+
+        val bridge = coreBridge ?: return
+        val pkg = event?.packageName?.toString() ?: return
+        if (pkg == packageName) return
+
+        val last = lastContextPushMs.get()
+        if (now - last < CONTEXT_PUSH_INTERVAL_MS) return
+        if (!lastContextPushMs.compareAndSet(last, now)) return
+
+        serviceScope?.launch {
+            runCatching {
+                val dom = captureDistilledDom()
+                if (dom.isNotBlank()) {
+                    val hash = MessageDigest.getInstance("SHA-256")
+                        .digest(dom.toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                        .take(16)
+                    bridge.pushScreenContext(pkg, hash, dom)
+                }
+            }
+        }
     }
+
+    fun performBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    fun performHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
     /**
      * Awaits UI stabilization (no new accessibility content events for quietPeriodMs).
@@ -124,11 +174,10 @@ class FridayAccessibilityService : AccessibilityService() {
             val isInteractive = node.isClickable || node.isEditable || node.isScrollable
             val hasText = !node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()
 
-            // Keep only actionable or information-bearing nodes with positive area
             if ((hasText || isInteractive) && bounds.width() > 0 && bounds.height() > 0) {
                 val id = currentIndex++
                 activeNodeMap[id] = node
-                
+
                 val flags = buildList {
                     if (node.isClickable) add("CLICK")
                     if (node.isEditable) add("EDIT")
@@ -167,7 +216,7 @@ class FridayAccessibilityService : AccessibilityService() {
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        Log.e("FridayAccessibility", "Failed to take screenshot: errorCode=$errorCode")
+                        Log.e(TAG, "Failed to take screenshot: errorCode=$errorCode")
                         continuation.resume(null)
                     }
                 }
@@ -187,7 +236,6 @@ class FridayAccessibilityService : AccessibilityService() {
         return when (action) {
             "CLICK" -> {
                 if (!node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    // Fallback to geometric physical gesture synthesis if app blocks standard API
                     dispatchCoordinateTap(bounds.exactCenterX(), bounds.exactCenterY())
                 } else true
             }

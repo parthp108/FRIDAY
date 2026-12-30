@@ -1,17 +1,13 @@
 package com.health.friday.telemetry
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import com.health.friday.MainActivity
-import com.health.friday.R
 import com.health.friday.data.local.DailySignalsDao
 import com.health.friday.proactive.NudgePolicy
 import com.health.friday.stats.StatEngine
+import com.health.friday.ui.dynamicisland.DynamicIslandManager
+import com.health.friday.ui.liveupdate.FridayLiveUpdateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -84,27 +80,34 @@ class AnomalyDetector(
 
     private fun sendAlert(title: String, message: String) {
         runCatching {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val channelId = "friday_anomalies"
+            val notificationId = System.currentTimeMillis().toInt()
+            val appContext = context.applicationContext
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(channelId, "FRIDAY Health Alerts", NotificationManager.IMPORTANCE_HIGH)
-                manager.createNotificationChannel(channel)
-            }
+            FridayLiveUpdateManager.postPriorityAlertLiveUpdate(
+                context = appContext,
+                notificationId = notificationId,
+                title = "FRIDAY: $title",
+                subtitle = "Health Telemetry",
+                message = message,
+                shortCriticalText = "HEALTH",
+                nudgeType = "health_anomaly",
+                urgent = true
+            )
 
-            val intent = Intent(context, MainActivity::class.java)
-            val pi = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-
-            val notification = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.mipmap.ic_launcher) // Ensure you have this basic icon
-                .setContentTitle("FRIDAY: $title")
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build()
-
-            manager.notify(System.currentTimeMillis().toInt(), notification)
+            DynamicIslandManager.postSystemAlert(
+                title = title,
+                message = message,
+                subtitle = "Health Telemetry",
+                actionLabel = "Open FRIDAY",
+                onAction = {
+                    FridayLiveUpdateManager.cancel(appContext, notificationId)
+                    appContext.startActivity(
+                        Intent(appContext, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                    )
+                }
+            )
         }
     }
 

@@ -1,9 +1,11 @@
 package com.health.friday.proactive
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ProactiveDao {
@@ -27,6 +29,18 @@ interface ProactiveDao {
 
     @Insert
     suspend fun insertProtocol(protocol: ProtocolEntity): Long
+
+    @Update
+    suspend fun updateProtocol(protocol: ProtocolEntity)
+
+    @Delete
+    suspend fun deleteProtocol(protocol: ProtocolEntity)
+
+    @Query("SELECT * FROM protocols ORDER BY id DESC")
+    fun observeAllProtocols(): Flow<List<ProtocolEntity>>
+
+    @Query("SELECT * FROM protocols ORDER BY id DESC")
+    suspend fun getAllProtocolsNow(): List<ProtocolEntity>
 
     @Query("SELECT * FROM protocols WHERE isEnabled = 1")
     suspend fun getActiveProtocols(): List<ProtocolEntity>

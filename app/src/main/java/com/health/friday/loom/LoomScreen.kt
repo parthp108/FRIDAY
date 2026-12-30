@@ -55,17 +55,27 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.health.friday.FridayApplication
-import com.health.friday.data.local.JournalEntry
-import com.health.friday.data.local.Meal
-import com.health.friday.data.local.TodoItem
-import com.health.friday.data.local.WaterEntry
+import com.health.friday.ui.components.fridayGlassBackdrop
+import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayBorder
+import com.health.friday.ui.theme.FridayCard
+import com.health.friday.ui.theme.FridayCardLight
+import com.health.friday.ui.theme.FridayCyan
+import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayMuted
+import com.health.friday.ui.theme.FridayOrange
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRed
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridaySurfaceHighlight
+import com.health.friday.ui.theme.FridayText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -75,17 +85,17 @@ import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
-private val LoomBackground = Color(0xFF090D12)
-private val LoomSurface = Color(0xFF111821)
-private val LoomSurfaceRaised = Color(0xFF17212B)
-private val LoomCyan = Color(0xFF55E6F2)
-private val LoomText = Color(0xFFF0F5F8)
-private val LoomMuted = Color(0xFF8796A5)
-private val LoomGrid = Color(0xFF273440)
-private val LoomPurple = Color(0xFFB39DFF)
-private val LoomGreen = Color(0xFF75D6A0)
-private val LoomAmber = Color(0xFFFFC477)
-private val LoomPink = Color(0xFFFF85A1)
+private val LoomBackground: Color @Composable get() = FridayBackground
+private val LoomSurface: Color @Composable get() = FridayCard
+private val LoomSurfaceRaised: Color @Composable get() = FridayCardLight
+private val LoomCyan: Color @Composable get() = FridayCyan
+private val LoomText: Color @Composable get() = FridayText
+private val LoomMuted: Color @Composable get() = FridayMuted
+private val LoomGrid: Color @Composable get() = FridayBorder
+private val LoomPurple: Color @Composable get() = FridayGreen   // Oceanic Cerulean (Rest)
+private val LoomGreen: Color @Composable get() = FridayBlue     // Azure Blue (Activity)
+private val LoomAmber: Color @Composable get() = FridayOrange   // Royal Blue (Tasks)
+private val LoomPink: Color @Composable get() = FridayRed       // Deep Cobalt (Mind)
 
 private fun currentHour(): Float {
     val now = LocalTime.now()
@@ -98,13 +108,19 @@ enum class ZoomMode(val hourWidthDp: Float, val label: String) {
     FOCUS(180f, "4h")
 }
 
-@Composable
-fun LoomRoute(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val container = remember(context) {
-        (context.applicationContext as FridayApplication).container
-    }
+data class LoomQuickLogActions(
+    val onLogWater: suspend (Int) -> Unit,
+    val onLogMeal: suspend (name: String, calories: Int) -> Unit,
+    val onLogTodo: suspend (String) -> Unit,
+    val onLogJournal: suspend (String) -> Unit
+)
 
+@Composable
+fun LoomRoute(
+    buildDay: suspend (LocalDate) -> LoomDay,
+    quickLogActions: LoomQuickLogActions,
+    modifier: Modifier = Modifier
+) {
     var date by remember { mutableStateOf(LocalDate.now()) }
     var day by remember { mutableStateOf<LoomDay?>(null) }
     var refreshTrigger by remember { mutableStateOf(0) }
@@ -112,7 +128,7 @@ fun LoomRoute(modifier: Modifier = Modifier) {
     LaunchedEffect(date, refreshTrigger) {
         while (true) {
             try {
-                day = container.loomDayBuilder.build(date)
+                day = buildDay(date)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -130,6 +146,7 @@ fun LoomRoute(modifier: Modifier = Modifier) {
         onPreviousDay = { date = date.minusDays(1) },
         onNextDay = { if (date.isBefore(LocalDate.now())) date = date.plusDays(1) },
         onDataChanged = { refreshTrigger++ },
+        quickLogActions = quickLogActions,
         modifier = modifier
     )
 }
@@ -141,14 +158,9 @@ fun LoomScreen(
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onDataChanged: () -> Unit,
+    quickLogActions: LoomQuickLogActions,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val container = remember(context) {
-        (context.applicationContext as FridayApplication).container
-    }
-
     val density = LocalDensity.current
     var zoomMode by remember { mutableStateOf(ZoomMode.STANDARD) }
     val hourWidth = with(density) { zoomMode.hourWidthDp.dp.toPx() }
@@ -171,12 +183,17 @@ fun LoomScreen(
     val maxDrag = 12f * hourWidth
     val dateLabel = date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH))
 
-    val labelPaint = remember(density) {
+    val labelColorInt = FridayMuted.toArgb()
+    val noonLabelColorInt = FridayRoyalBlue.toArgb()
+    val eventTextColorInt = FridayText.toArgb()
+    val mutedTextColorInt = FridayMuted.toArgb()
+
+    val labelPaint = remember(density, labelColorInt) {
         AndroidPaint().apply {
             isAntiAlias = true
             textSize = with(density) { 11.sp.toPx() }
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            color = android.graphics.Color.rgb(135, 150, 165)
+            color = labelColorInt
         }
     }
 
@@ -189,32 +206,32 @@ fun LoomScreen(
         }
     }
 
-    val eventPaint = remember(density) {
+    val eventPaint = remember(density, eventTextColorInt) {
         AndroidPaint().apply {
             isAntiAlias = true
             textSize = with(density) { 10.sp.toPx() }
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            color = android.graphics.Color.rgb(240, 245, 248)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            color = eventTextColorInt
         }
     }
 
-    val mutedPaint = remember(density) {
+    val mutedPaint = remember(density, mutedTextColorInt) {
         AndroidPaint().apply {
             isAntiAlias = true
             textSize = with(density) { 11.sp.toPx() }
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            color = android.graphics.Color.rgb(135, 150, 165)
+            color = mutedTextColorInt
         }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(LoomBackground)
+            .fridayGlassBackdrop()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(22.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -223,32 +240,31 @@ fun LoomScreen(
         ) {
             Column {
                 Text(
-                    text = "FRIDAY  /  PERSONAL OS",
-                    color = LoomMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 2.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
                     text = "The Loom",
                     color = LoomText,
-                    fontSize = 31.sp,
+                    fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.8).sp
+                    letterSpacing = (-0.6).sp
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "Daily rhythm & timeline",
+                    color = LoomMuted,
+                    fontSize = 13.sp
                 )
             }
 
-            // + Quick Log Button
+            // + Quick Log Button (cleared for top-right pull-string switch)
             Button(
                 onClick = { showQuickLogSheet = true },
-                colors = ButtonDefaults.buttonColors(containerColor = LoomCyan, contentColor = LoomBackground),
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                modifier = Modifier.padding(end = 42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite),
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Icon(imageVector = Icons.Default.Add, contentDescription = "Quick Log", modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Quick Log", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Quick Log", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -257,7 +273,8 @@ fun LoomScreen(
         // Date switcher
         Surface(
             color = LoomSurface,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(22.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, FridayBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -333,16 +350,16 @@ fun LoomScreen(
                     val isSelected = zoomMode == mode
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) LoomCyan else LoomSurface)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isSelected) FridayRoyalBlue else LoomSurface)
                             .clickable { zoomMode = mode }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = mode.label,
-                            color = if (isSelected) LoomBackground else LoomMuted,
+                            color = if (isSelected) FridayPureWhite else LoomMuted,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -354,11 +371,21 @@ fun LoomScreen(
         // 5-Lane Timeline Canvas
         Surface(
             color = LoomSurface,
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, FridayBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(440.dp)
         ) {
+            val loomGridColor = LoomGrid
+            val loomPurpleColor = LoomPurple
+            val loomCyanColor = LoomCyan
+            val loomGreenColor = LoomGreen
+            val loomAmberColor = LoomAmber
+            val loomPinkColor = LoomPink
+            val loomSurfaceRaisedColor = LoomSurfaceRaised
+            val royalBlueColor = FridayRoyalBlue
+
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -414,7 +441,7 @@ fun LoomScreen(
                     val isNoon = hourOfDay == 12
 
                     drawLine(
-                        color = if (isMajor) LoomGrid.copy(alpha = 0.95f) else LoomGrid.copy(alpha = 0.38f),
+                        color = if (isMajor) loomGridColor.copy(alpha = 0.95f) else loomGridColor.copy(alpha = 0.38f),
                         start = Offset(x, timeRowY + 12.dp.toPx()),
                         end = Offset(x, canvasHeight - 20.dp.toPx()),
                         strokeWidth = if (isMajor) 1.dp.toPx() else 0.6.dp.toPx()
@@ -431,8 +458,8 @@ fun LoomScreen(
 
                         if (label.isNotEmpty()) {
                             labelPaint.color =
-                                if (isNoon) android.graphics.Color.rgb(85, 230, 242)
-                                else android.graphics.Color.rgb(135, 150, 165)
+                                if (isNoon) noonLabelColorInt
+                                else labelColorInt
 
                             drawContext.canvas.nativeCanvas.drawText(
                                 label,
@@ -446,11 +473,11 @@ fun LoomScreen(
 
                 // 5 Lanes Backgrounds and Colors
                 val lanes = listOf(
-                    Pair("REST", LoomPurple),
-                    Pair("NUTRITION", LoomCyan),
-                    Pair("ACTIVITY", LoomGreen),
-                    Pair("TASKS", LoomAmber),
-                    Pair("MIND", LoomPink)
+                    Pair("REST", loomPurpleColor),
+                    Pair("NUTRITION", loomCyanColor),
+                    Pair("ACTIVITY", loomGreenColor),
+                    Pair("TASKS", loomAmberColor),
+                    Pair("MIND", loomPinkColor)
                 )
 
                 lanes.forEachIndexed { index, lane ->
@@ -458,7 +485,7 @@ fun LoomScreen(
                     val color = lane.second
 
                     drawRoundRect(
-                        color = LoomSurfaceRaised.copy(alpha = 0.52f),
+                        color = loomSurfaceRaisedColor.copy(alpha = 0.52f),
                         topLeft = Offset(labelInset, y),
                         size = Size(laneEndX - labelInset, laneHeight),
                         cornerRadius = CornerRadius(12.dp.toPx())
@@ -484,7 +511,7 @@ fun LoomScreen(
                         val x2 = xFor(event.endHour ?: event.startHour)
 
                         drawRoundRect(
-                            color = LoomPurple.copy(alpha = 0.55f),
+                            color = loomPurpleColor.copy(alpha = 0.55f),
                             topLeft = Offset(x1, restY + 22.dp.toPx()),
                             size = Size((x2 - x1).coerceAtLeast(2.dp.toPx()), 24.dp.toPx()),
                             cornerRadius = CornerRadius(8.dp.toPx())
@@ -509,7 +536,7 @@ fun LoomScreen(
                         val isSel = selectedEvent?.id == event.id
 
                         drawCircle(
-                            color = if (isSel) Color.White else LoomCyan,
+                            color = if (isSel) royalBlueColor else loomCyanColor,
                             radius = if (isSel) 8.dp.toPx() else 6.dp.toPx(),
                             center = Offset(x, foodY + 32.dp.toPx())
                         )
@@ -525,7 +552,7 @@ fun LoomScreen(
                     loaded.water.forEach { event ->
                         val x = xFor(event.startHour)
                         drawCircle(
-                            color = LoomCyan.copy(alpha = 0.6f),
+                            color = loomCyanColor.copy(alpha = 0.6f),
                             radius = 3.dp.toPx(),
                             center = Offset(x, foodY + 48.dp.toPx())
                         )
@@ -538,7 +565,7 @@ fun LoomScreen(
                         val x2 = xFor(event.endHour ?: (event.startHour + 0.75f))
 
                         drawRoundRect(
-                            color = LoomGreen.copy(alpha = 0.65f),
+                            color = loomGreenColor.copy(alpha = 0.65f),
                             topLeft = Offset(x1, actY + 22.dp.toPx()),
                             size = Size((x2 - x1).coerceAtLeast(16.dp.toPx()), 24.dp.toPx()),
                             cornerRadius = CornerRadius(8.dp.toPx())
@@ -553,10 +580,10 @@ fun LoomScreen(
                         val isSel = selectedEvent?.id == event.id
 
                         if (event.done) {
-                            drawCircle(color = if (isSel) Color.White else LoomAmber, radius = 5.dp.toPx(), center = center)
+                            drawCircle(color = if (isSel) royalBlueColor else loomAmberColor, radius = 5.dp.toPx(), center = center)
                         } else {
                             drawCircle(
-                                color = if (isSel) Color.White else LoomAmber,
+                                color = if (isSel) royalBlueColor else loomAmberColor,
                                 radius = 5.dp.toPx(),
                                 center = center,
                                 style = Stroke(width = 1.5.dp.toPx())
@@ -578,7 +605,7 @@ fun LoomScreen(
                         val isSel = selectedEvent?.id == event.id
 
                         drawCircle(
-                            color = if (isSel) Color.White else LoomPink,
+                            color = if (isSel) royalBlueColor else loomPinkColor,
                             radius = if (isSel) 7.dp.toPx() else 5.dp.toPx(),
                             center = Offset(x, mindY + 32.dp.toPx())
                         )
@@ -646,19 +673,19 @@ fun LoomScreen(
                     val nowX = xFor(nowHour)
                     if (nowX in 0f..canvasWidth) {
                         drawLine(
-                            color = LoomCyan.copy(alpha = 0.12f),
+                            color = loomCyanColor.copy(alpha = 0.12f),
                             start = Offset(nowX, timeRowY + 8.dp.toPx()),
                             end = Offset(nowX, canvasHeight - 18.dp.toPx()),
                             strokeWidth = 8.dp.toPx()
                         )
                         drawLine(
-                            color = LoomCyan,
+                            color = loomCyanColor,
                             start = Offset(nowX, timeRowY + 8.dp.toPx()),
                             end = Offset(nowX, canvasHeight - 18.dp.toPx()),
                             strokeWidth = 1.3.dp.toPx()
                         )
                         drawCircle(
-                            color = LoomCyan,
+                            color = loomCyanColor,
                             radius = 4.dp.toPx(),
                             center = Offset(nowX, timeRowY + 8.dp.toPx())
                         )
@@ -702,6 +729,7 @@ fun LoomScreen(
             exit = fadeOut()
         ) {
             LoomQuickLogSheet(
+                quickLogActions = quickLogActions,
                 onDismiss = { showQuickLogSheet = false },
                 onLogged = {
                     showQuickLogSheet = false
@@ -715,7 +743,8 @@ fun LoomScreen(
         // AI Loom Synthesis & Summary Card
         Surface(
             color = LoomSurface,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, FridayBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -758,7 +787,7 @@ fun LoomScreen(
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(112.dp))
     }
 }
 
@@ -868,14 +897,11 @@ private fun MacroPill(label: String, color: Color) {
 
 @Composable
 private fun LoomQuickLogSheet(
+    quickLogActions: LoomQuickLogActions,
     onDismiss: () -> Unit,
     onLogged: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val container = remember(context) {
-        (context.applicationContext as FridayApplication).container
-    }
 
     var selectedType by remember { mutableStateOf(LoomEventType.NUTRITION) }
     var textInput by remember { mutableStateOf("") }
@@ -912,16 +938,16 @@ private fun LoomQuickLogSheet(
                     val isSel = selectedType == type
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSel) LoomCyan else LoomSurface)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isSel) FridayRoyalBlue else LoomSurface)
                             .clickable { selectedType = type }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = label,
-                            color = if (isSel) LoomBackground else LoomText,
+                            color = if (isSel) FridayPureWhite else LoomText,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -935,6 +961,7 @@ private fun LoomQuickLogSheet(
                         value = textInput,
                         onValueChange = { textInput = it },
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
                         label = { Text("Food Description (e.g., 2 eggs & toast)") },
                         singleLine = true
                     )
@@ -945,11 +972,12 @@ private fun LoomQuickLogSheet(
                             Button(
                                 onClick = {
                                     scope.launch {
-                                        container.waterRepository.addWater(amount)
+                                        quickLogActions.onLogWater(amount)
                                         onLogged()
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = LoomCyan, contentColor = LoomBackground)
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite)
                             ) {
                                 Text("+$amount ml")
                             }
@@ -961,6 +989,7 @@ private fun LoomQuickLogSheet(
                         value = textInput,
                         onValueChange = { textInput = it },
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
                         label = { Text("Task Title") },
                         singleLine = true
                     )
@@ -970,6 +999,7 @@ private fun LoomQuickLogSheet(
                         value = textInput,
                         onValueChange = { textInput = it },
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
                         label = { Text("Reflection Note") }
                     )
                 }
@@ -984,21 +1014,16 @@ private fun LoomQuickLogSheet(
                         scope.launch {
                             when (selectedType) {
                                 LoomEventType.NUTRITION -> {
-                                    container.nutritionRepository.logEstimated(
-                                        name = textInput,
-                                        mealType = "snack",
-                                        calories = valueInput.toIntOrNull() ?: 350,
-                                        protein = 15.0,
-                                        carbohydrates = 40.0,
-                                        fat = 10.0,
-                                        timestamp = System.currentTimeMillis()
+                                    quickLogActions.onLogMeal(
+                                        textInput,
+                                        valueInput.toIntOrNull() ?: 350
                                     )
                                 }
                                 LoomEventType.TASK -> {
-                                    container.todoRepository.addTodo(textInput)
+                                    quickLogActions.onLogTodo(textInput)
                                 }
                                 LoomEventType.MIND_JOURNAL -> {
-                                    container.journalRepository.saveEntry(textInput)
+                                    quickLogActions.onLogJournal(textInput)
                                 }
                                 else -> {}
                             }
@@ -1006,9 +1031,10 @@ private fun LoomQuickLogSheet(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = LoomCyan, contentColor = LoomBackground)
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite)
                 ) {
-                    Text("Save to Loom", fontWeight = FontWeight.Bold)
+                    Text("Save to Loom", fontWeight = FontWeight.SemiBold)
                 }
             }
         }

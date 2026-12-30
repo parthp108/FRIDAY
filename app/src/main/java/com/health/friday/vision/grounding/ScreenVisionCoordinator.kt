@@ -1,11 +1,13 @@
 package com.health.friday.vision.grounding
 
+import com.health.friday.ai.AiClient
+import com.health.friday.ai.AiContext
+import com.health.friday.ai.AiMessage
 import com.health.friday.os.bridge.FridayAccessibilityService
-import com.health.friday.inference.NpuInferenceEngine
 
 class ScreenVisionCoordinator(
     private val grounder: HybridScreenGrounder,
-    private val npuEngine: NpuInferenceEngine
+    private val aiClient: AiClient
 ) {
 
     /**
@@ -35,14 +37,14 @@ class ScreenVisionCoordinator(
             If an action is required, reference the exact numeric [ID] from ELEMENTS.
         """.trimIndent()
 
-        npuEngine.generateFastResponse(
-            userPrompt = groundingPrompt,
-            screenBitmap = groundedState.annotatedSomBitmap,
-            onToken = { /* Optional live HUD token streaming */ },
-            onComplete = { fullResponse, _, _ ->
-                onResult(groundedState, fullResponse)
-            },
-            onError = onError
-        )
+        runCatching {
+            val response = aiClient.sendMessage(
+                messages = listOf(AiMessage(role = "user", content = groundingPrompt)),
+                context = AiContext(section = "screen_grounding")
+            )
+            onResult(groundedState, response.message)
+        }.onFailure { err ->
+            onError(err.message ?: "Screen analysis failed")
+        }
     }
 }

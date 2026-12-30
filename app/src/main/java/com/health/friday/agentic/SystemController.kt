@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 
 open class SystemController(private val context: Context) {
 
@@ -106,6 +107,18 @@ open class SystemController(private val context: Context) {
         false
     }
 
+    /** Opens Android Accessibility Settings so FRIDAY Ghost Finger can be enabled */
+    fun openAccessibilitySettings(): Boolean = try {
+        context.startActivity(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        true
+    } catch (e: Exception) {
+        Log.w("FRIDAY_AGENT", "Could not open Accessibility settings", e)
+        false
+    }
+
     /** Opens FRIDAY Notification Channel & Live Alerts settings */
     fun openAppNotificationSettings(): Boolean = try {
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -117,6 +130,33 @@ open class SystemController(private val context: Context) {
     } catch (e: Exception) {
         Log.w("FRIDAY_AGENT", "Could not open App Notification settings", e)
         false
+    }
+
+    /** Checks whether Android allows FRIDAY to post promoted Live Update status bar pills (Android 16+). */
+    fun canPostPromotedNotifications(): Boolean = try {
+        NotificationManagerCompat.from(context).canPostPromotedNotifications()
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Opens Android's Live Updates / Promoted Notifications toggle for FRIDAY. */
+    fun openPromotedNotificationSettings(): Boolean = try {
+        val intent = if (Build.VERSION.SDK_INT >= 36) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(intent)
+        true
+    } catch (e: Exception) {
+        Log.w("FRIDAY_AGENT", "Could not open Promoted Notification settings", e)
+        openAppNotificationSettings()
     }
 
     open fun toggleDoNotDisturb(enable: Boolean): Boolean {

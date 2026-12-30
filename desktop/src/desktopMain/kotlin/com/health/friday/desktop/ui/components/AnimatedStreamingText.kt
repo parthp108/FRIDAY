@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.theme.FridayTypography
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -17,9 +18,8 @@ fun AnimatedStreamingText(
     fullText: String,
     isStreaming: Boolean,
     style: TextStyle = FridayTypography.ConversationalAI,
-    color: Color = Color.White
+    color: Color = FridayBluePalette.SnowWhite
 ) {
-    // Split the incoming stream into tokens/words
     val words = remember(fullText) { fullText.split(Regex("(?<=\\s)|(?=\\s)")) }
 
     FlowRow {
@@ -30,20 +30,18 @@ fun AnimatedStreamingText(
         }
 
         if (isStreaming) {
-            // A pulsing, intelligent cursor instead of a blinking block
             val infiniteTransition = rememberInfiniteTransition()
             val alpha by infiniteTransition.animateFloat(
                 initialValue = 0.2f, targetValue = 1f,
                 animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse)
             )
-            Text(" ✧", style = style, color = Color(0xFF00E5FF), modifier = Modifier.graphicsLayer { this.alpha = alpha })
+            Text(" •", style = style, color = FridayBluePalette.SkyBlue, modifier = Modifier.graphicsLayer { this.alpha = alpha })
         }
     }
 }
 
 @Composable
 private fun AnimatedWord(word: String, index: Int, style: TextStyle, color: Color) {
-    // Each word animates independently the moment it enters the Compose tree
     var isVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -55,7 +53,7 @@ private fun AnimatedWord(word: String, index: Int, style: TextStyle, color: Colo
         animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing)
     )
     val translateY by animateFloatAsState(
-        targetValue = if (isVisible) 0f else 10f, // Drops in from slightly below
+        targetValue = if (isVisible) 0f else 10f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 200f)
     )
 

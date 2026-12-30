@@ -8,8 +8,10 @@ import com.health.friday.data.local.Goal
 import com.health.friday.data.local.HealthRecordArchiveEntity
 import com.health.friday.data.local.JournalEntry
 import com.health.friday.data.local.Meal
+import com.health.friday.data.local.Reminder
 import com.health.friday.data.local.TodoItem
 import com.health.friday.data.local.WaterEntry
+import com.health.friday.reminders.ReminderScheduler
 import com.health.friday.shared.protocol.HlcTimestamp
 import com.health.friday.shared.sync.cloud.CloudSyncEntityTypes
 import com.health.friday.shared.sync.cloud.DailySignalsSyncPayload
@@ -17,6 +19,7 @@ import com.health.friday.shared.sync.cloud.GoalSyncPayload
 import com.health.friday.shared.sync.cloud.HealthRecordSyncPayload
 import com.health.friday.shared.sync.cloud.JournalSyncPayload
 import com.health.friday.shared.sync.cloud.MealSyncPayload
+import com.health.friday.shared.sync.cloud.ReminderSyncPayload
 import com.health.friday.shared.sync.cloud.SyncBatch
 import com.health.friday.shared.sync.cloud.SyncOperation
 import com.health.friday.shared.sync.cloud.SyncOperationType
@@ -34,7 +37,8 @@ import java.time.LocalDate
  */
 class RoomCloudSyncRemoteApplier(
     private val database: FridayDatabase,
-    private val clock: AndroidHybridLogicalClock
+    private val clock: AndroidHybridLogicalClock,
+    private val reminderScheduler: ReminderScheduler? = null
 ) : CloudSyncRemoteApplier {
 
     private val json = Json {
@@ -79,6 +83,7 @@ class RoomCloudSyncRemoteApplier(
             CloudSyncEntityTypes.TODO -> applyTodo(operation)
             CloudSyncEntityTypes.GOAL -> applyGoal(operation)
             CloudSyncEntityTypes.JOURNAL_ENTRY -> applyJournal(operation)
+            CloudSyncEntityTypes.REMINDER -> applyReminder(operation)
             CloudSyncEntityTypes.DAILY_SIGNALS -> applyDailySignals(operation)
             CloudSyncEntityTypes.HEALTH_RECORD -> applyHealthRecord(operation)
             else -> throw IllegalArgumentException(
@@ -425,6 +430,67 @@ class RoomCloudSyncRemoteApplier(
                 isDeleted = false
             )
         )
+        saveVersion(operation, deleted = false)
+        return true
+    }
+
+    private suspend fun applyReminder(operation: SyncOperation): Boolean {
+        val dao = database.reminderDao()
+        val existing = dao.getBySyncId(operation.entityId)
+        if (isStale(operation, existing?.syncHlc)) return false
+
+        if (operation.operationType == SyncOperationType.DELETE) {
+            if (existing != null) {
+                runCatching { reminderScheduler?.cancelReminder(existing.id) }
+            }
+            dao.deleteBySyncId(operation.entityId)
+            saveVersion(operation, deleted = true)
+            return true
+        }
+
+        requireUpsert(operation)
+        val payload = json.decodeFromJsonElement(
+            ReminderSyncPayload.serializer(),
+            requireNotNull(operation.payload) { "Reminder UPSERT is missing payload" }
+        )
+        require(payload.syncId == operation.entityId) {
+            "Reminder payload syncId does not match operation entityId"
+        }
+
+        val entity = Reminder(
+            id = existing?.id ?: 0L,
+            title = payload.title,
+            timeMillis = payload.timeMillis,
+            enabled = payload.enabled,
+            repeatDaily = payload.repeatDaily,
+            syncId = payload.syncId,
+            syncHlc = operation.hlc
+        )
+
+        val savedId = if (existing == null) {
+            dao.insert(entity)
+        } else {
+            dao.update(entity)
+            entity.id
+        }
+
+        val scheduler = reminderScheduler
+        if (scheduler != null) {
+            runCatching {
+                if (payload.enabled && (payload.repeatDaily || payload.timeMillis > System.currentTimeMillis())) {
+                    scheduler.scheduleReminder(
+                        reminderId = savedId,
+                        title = payload.title,
+                        message = payload.title,
+                        triggerAtMillis = payload.timeMillis,
+                        repeatDaily = payload.repeatDaily
+                    )
+                } else {
+                    scheduler.cancelReminder(savedId)
+                }
+            }
+        }
+
         saveVersion(operation, deleted = false)
         return true
     }

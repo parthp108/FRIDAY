@@ -27,10 +27,40 @@ class DesktopGoogleDriveOAuth internal constructor(
     private val store: DesktopDriveOAuthStore = DesktopDriveOAuthStore()
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val tokenLock = Any()
 
-    fun hasSavedAuthorization(): Boolean = store.load() != null
+    @Volatile
+    private var cachedToken: CachedAccessToken? = null
 
-    /** First-time connection. The selected credentials JSON remains local. */
+    fun hasSavedAuthorization(): Boolean = runCatching { store.load() != null }.getOrDefault(false)
+
+    fun hasSavedClientConfig(): Boolean = runCatching { store.loadClientConfig() != null }.getOrDefault(false)
+
+    fun savedAccountEmail(): String? = runCatching { store.load()?.accountEmail?.takeIf { it.isNotBlank() } }.getOrNull()
+
+    fun updateSavedAccountEmail(email: String) {
+        val clean = email.trim()
+        if (clean.isBlank()) return
+        synchronized(tokenLock) {
+            val saved = store.load() ?: return
+            if (saved.accountEmail != clean) {
+                store.save(saved.copy(accountEmail = clean))
+            }
+        }
+    }
+
+    fun invalidateAccessToken() {
+        cachedToken = null
+    }
+
+    fun disconnect() {
+        synchronized(tokenLock) {
+            cachedToken = null
+            store.clearAuthorization()
+        }
+    }
+
+    /** First-time connection or explicit OAuth JSON replacement. */
     fun connect(credentialsFile: File): String {
         require(credentialsFile.isFile) {
             "OAuth credentials file does not exist: ${credentialsFile.absolutePath}"
@@ -41,7 +71,18 @@ class DesktopGoogleDriveOAuth internal constructor(
         val clientId = installed["client_id"]?.jsonPrimitive?.content
             ?: error("OAuth credentials are missing client_id.")
         val clientSecret = installed["client_secret"]?.jsonPrimitive?.content.orEmpty()
+        return authorizeAndSave(clientId, clientSecret)
+    }
 
+    /** Reconnects or switches Google account using the saved DPAPI OAuth client config. */
+    fun connectWithSavedClient(): String {
+        val config = store.loadClientConfig()
+            ?: error("No Google Desktop OAuth configuration is saved yet. Select the OAuth JSON once first.")
+        return authorizeAndSave(config.clientId, config.clientSecret)
+    }
+
+    private fun authorizeAndSave(clientId: String, clientSecret: String): String {
+        cachedToken = null
         val tokens = authorize(clientId, clientSecret)
         val refreshToken = tokens.refreshToken
             ?: error(
@@ -49,39 +90,67 @@ class DesktopGoogleDriveOAuth internal constructor(
                     "and connect again so Google can issue an offline refresh token."
             )
 
-        store.save(
-            DesktopDriveOAuthCredentials(
-                clientId = clientId,
-                clientSecret = clientSecret,
-                refreshToken = refreshToken
+        synchronized(tokenLock) {
+            store.save(
+                DesktopDriveOAuthCredentials(
+                    clientId = clientId,
+                    clientSecret = clientSecret,
+                    refreshToken = refreshToken,
+                    accountEmail = null
+                )
             )
-        )
-        return "Google authorization saved. The refresh token and client secret are encrypted locally with Windows DPAPI."
+            cachedToken = CachedAccessToken(
+                token = tokens.accessToken,
+                expiresAtMs = System.currentTimeMillis() + (tokens.expiresInSec * 1000L)
+            )
+        }
+        return "Google authorization saved."
     }
 
-    /** Uses the protected refresh token; no browser interaction is needed. */
+    /** Uses the protected refresh token (with short-lived in-memory caching); no browser is needed. */
     fun accessToken(): String {
-        val saved = store.load()
-            ?: error("Google Drive is not connected. Select the Desktop OAuth JSON and connect first.")
-        val parameters = linkedMapOf(
-            "client_id" to saved.clientId,
-            "refresh_token" to saved.refreshToken,
-            "grant_type" to "refresh_token"
-        )
-        if (saved.clientSecret.isNotBlank()) parameters["client_secret"] = saved.clientSecret
-
-        val response = postForm(TOKEN_URL, parameters)
-        val obj = json.parseToJsonElement(response).jsonObject
-        val token = obj["access_token"]?.jsonPrimitive?.content
-            ?.takeIf { it.isNotBlank() }
-            ?: error("Google token refresh response did not contain an access token.")
-        // Google may rotate refresh tokens. Persist a replacement when supplied.
-        val rotated = obj["refresh_token"]?.jsonPrimitive?.content
-            ?.takeIf { it.isNotBlank() }
-        if (rotated != null && rotated != saved.refreshToken) {
-            store.save(saved.copy(refreshToken = rotated))
+        val now = System.currentTimeMillis()
+        cachedToken?.let { cached ->
+            if (now < cached.expiresAtMs - TOKEN_REFRESH_MARGIN_MS) {
+                return cached.token
+            }
         }
-        return token
+
+        return synchronized(tokenLock) {
+            val recheckNow = System.currentTimeMillis()
+            cachedToken?.let { cached ->
+                if (recheckNow < cached.expiresAtMs - TOKEN_REFRESH_MARGIN_MS) {
+                    return@synchronized cached.token
+                }
+            }
+
+            val saved = store.load()
+                ?: error("Google Drive is not connected. Sign in with Google first.")
+            val parameters = linkedMapOf(
+                "client_id" to saved.clientId,
+                "refresh_token" to saved.refreshToken,
+                "grant_type" to "refresh_token"
+            )
+            if (saved.clientSecret.isNotBlank()) parameters["client_secret"] = saved.clientSecret
+
+            val response = postForm(TOKEN_URL, parameters)
+            val obj = json.parseToJsonElement(response).jsonObject
+            val token = obj["access_token"]?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Google token refresh response did not contain an access token.")
+            val expiresInSec = obj["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: DEFAULT_EXPIRES_IN_SEC
+            // Google may rotate refresh tokens. Persist a replacement when supplied.
+            val rotated = obj["refresh_token"]?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() }
+            if (rotated != null && rotated != saved.refreshToken) {
+                store.save(saved.copy(refreshToken = rotated))
+            }
+            cachedToken = CachedAccessToken(
+                token = token,
+                expiresAtMs = System.currentTimeMillis() + (expiresInSec * 1000L)
+            )
+            token
+        }
     }
 
     private fun authorize(clientId: String, clientSecret: String): TokenResponse {
@@ -111,7 +180,7 @@ class DesktopGoogleDriveOAuth internal constructor(
             "code_challenge" to challenge,
             "code_challenge_method" to "S256",
             "access_type" to "offline",
-            "prompt" to "consent"
+            "prompt" to "select_account consent"
         )
         val authUrl = AUTH_URL + "?" + authParameters.entries.joinToString("&") {
             "${encode(it.key)}=${encode(it.value)}"
@@ -124,10 +193,19 @@ class DesktopGoogleDriveOAuth internal constructor(
             while (authorizationCode == null && authorizationError == null) {
                 server.accept().use { socket ->
                     socket.soTimeout = 10_000
-                    val requestLine = socket.getInputStream()
+                    val reader = socket.getInputStream()
                         .bufferedReader(StandardCharsets.UTF_8)
-                        .readLine().orEmpty()
+                    val requestLine = reader.readLine().orEmpty()
+                    // Drain headers so Windows browsers do not receive TCP RST.
+                    while (true) {
+                        val headerLine = reader.readLine() ?: break
+                        if (headerLine.isEmpty()) break
+                    }
                     val requestTarget = requestLine.split(" ").getOrNull(1).orEmpty()
+                    if (requestTarget.startsWith("/favicon.ico")) {
+                        sendNotFound(socket)
+                        return@use
+                    }
                     val query = requestTarget.substringAfter('?', "")
                     val parameters = parseQuery(query)
                     val returnedState = parameters["state"]
@@ -170,7 +248,8 @@ class DesktopGoogleDriveOAuth internal constructor(
             ?: error("Google did not return an access token.")
         val refresh = tokenJson["refresh_token"]?.jsonPrimitive?.content
             ?.takeIf { it.isNotBlank() }
-        return TokenResponse(access, refresh)
+        val expiresInSec = tokenJson["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: DEFAULT_EXPIRES_IN_SEC
+        return TokenResponse(access, refresh, expiresInSec)
     }
 
     private fun postForm(url: String, parameters: Map<String, String>): String {
@@ -191,16 +270,31 @@ class DesktopGoogleDriveOAuth internal constructor(
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                val message = runCatching {
-                    json.parseToJsonElement(response).jsonObject["error_description"]
-                        ?.jsonPrimitive?.content
-                }.getOrNull()
-                error("Google OAuth request failed (HTTP $code): ${message ?: response.take(800)}")
+                val parsed = runCatching { json.parseToJsonElement(response).jsonObject }.getOrNull()
+                val oauthError = parsed?.get("error")?.jsonPrimitive?.content
+                val message = parsed?.get("error_description")?.jsonPrimitive?.content
+                    ?: oauthError
+                    ?: response.take(800).ifBlank { "HTTP $code" }
+                if (code == HttpURLConnection.HTTP_UNAUTHORIZED ||
+                    oauthError == "invalid_grant" ||
+                    oauthError == "unauthorized_client"
+                ) {
+                    throw DesktopDriveAuthException("Google Drive authorization revoked or expired ($oauthError): $message")
+                }
+                error("Google OAuth request failed (HTTP $code): $message")
             }
             return response
         } finally {
             body.fill(0)
             connection.disconnect()
+        }
+    }
+
+    private fun sendNotFound(socket: Socket) {
+        val headers = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().apply {
+            write(headers.toByteArray(StandardCharsets.UTF_8))
+            flush()
         }
     }
 
@@ -250,7 +344,9 @@ class DesktopGoogleDriveOAuth internal constructor(
         .replace("\"", "&quot;")
         .replace("'", "&#39;")
 
-    private data class TokenResponse(val accessToken: String, val refreshToken: String?)
+    private data class CachedAccessToken(val token: String, val expiresAtMs: Long)
+
+    private data class TokenResponse(val accessToken: String, val refreshToken: String?, val expiresInSec: Long)
 
     private companion object {
         private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
@@ -258,5 +354,7 @@ class DesktopGoogleDriveOAuth internal constructor(
         private const val TOKEN_URL = "https://oauth2.googleapis.com/token"
         private const val OAUTH_TIMEOUT_MS = 180_000
         private const val HTTP_TIMEOUT_MS = 30_000
+        private const val TOKEN_REFRESH_MARGIN_MS = 60_000L
+        private const val DEFAULT_EXPIRES_IN_SEC = 3600L
     }
 }

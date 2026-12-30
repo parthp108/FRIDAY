@@ -7,7 +7,9 @@ import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,16 @@ import androidx.compose.ui.unit.sp
 import com.health.friday.FridayApplication
 import com.health.friday.ai.AiMessage
 import com.health.friday.di.AppContainer
+import com.health.friday.ui.theme.FRIDAYTheme
+import com.health.friday.ui.theme.FridayBorderBright
+import com.health.friday.ui.theme.FridayCard
+import com.health.friday.ui.theme.FridayCardLight
+import com.health.friday.ui.theme.FridayCyan
+import com.health.friday.ui.theme.FridayDeepNavy
+import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridayText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -103,15 +115,37 @@ class ProactiveVoiceActivity : ComponentActivity() {
         val nudgeType = intent.getStringExtra(EXTRA_NUDGE_TYPE) ?: "proactive_check"
         val nudgeId = intent.getLongExtra(EXTRA_NUDGE_ID, -1L)
 
+        val isDark = container.settingsRepository.isDarkModeEnabled()
+        enableEdgeToEdge(
+            statusBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            },
+            navigationBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            }
+        )
+
         setContent {
-            ProactiveVoiceScreen(
-                proactiveMessage = proactiveMessage,
-                appContainer = container,
-                emotionalEngine = emotionalEngine,
-                nudgeType = nudgeType,
-                nudgeId = nudgeId,
-                onDismiss = { finish() }
-            )
+            FRIDAYTheme(darkTheme = isDark, dynamicColor = false) {
+                ProactiveVoiceScreen(
+                    proactiveMessage = proactiveMessage,
+                    appContainer = container,
+                    emotionalEngine = emotionalEngine,
+                    nudgeType = nudgeType,
+                    nudgeId = nudgeId,
+                    onDismiss = { finish() }
+                )
+            }
         }
     }
 }
@@ -141,8 +175,7 @@ fun ProactiveVoiceScreen(
     val isListening by appContainer.speechRecognizer.isListening.collectAsState()
     val partialResults by appContainer.speechRecognizer.partialResults.collectAsState()
 
-    val cyanColor = Color(0xFF00E5FF)
-    val darkBg = Color(0xF10B0E14)
+    val darkBg = FridayDeepNavy.copy(alpha = 0.72f)
 
     LaunchedEffect(chatMessages.size) {
         if (chatMessages.isNotEmpty()) {
@@ -380,13 +413,13 @@ fun ProactiveVoiceScreen(
             modifier = Modifier
                 .padding(20.dp)
                 .fillMaxWidth()
-                .border(1.dp, cyanColor.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF121824))
+                .border(1.dp, FridayBorderBright, RoundedCornerShape(26.dp)),
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = FridayCard)
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
+                    .padding(22.dp)
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -397,17 +430,16 @@ fun ProactiveVoiceScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(9.dp)
                             .clip(CircleShape)
-                            .background(if (isListening) Color.Green else cyanColor)
+                            .background(if (isListening) FridayRoyalBlue else FridayCyan)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "F.R.I.D.A.Y. // PROACTIVE ASSIST",
-                        color = cyanColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
+                        text = "FRIDAY Check-in",
+                        color = FridayCyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -429,13 +461,13 @@ fun ProactiveVoiceScreen(
                         ) {
                             Text(
                                 text = msg.content,
-                                color = if (isUser) Color(0xFFB0BEC5) else Color.White,
+                                color = if (isUser) FridayPureWhite else FridayText,
                                 fontSize = 15.sp,
                                 fontWeight = if (isUser) FontWeight.Normal else FontWeight.Medium,
                                 textAlign = if (isUser) TextAlign.End else TextAlign.Start,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isUser) Color(0xFF1E2838) else Color(0xFF1A2332))
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (isUser) FridayRoyalBlue else FridayCardLight)
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                             )
                         }
@@ -448,7 +480,7 @@ fun ProactiveVoiceScreen(
                 if (partialResults.isNotBlank()) {
                     Text(
                         text = "\"$partialResults\"",
-                        color = Color(0xFF80D8FF),
+                        color = FridayGreen,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center
                     )
@@ -458,15 +490,15 @@ fun ProactiveVoiceScreen(
                 // Status Indicator
                 if (isProcessing) {
                     CircularProgressIndicator(
-                        color = cyanColor,
+                        color = FridayCyan,
                         modifier = Modifier.size(26.dp)
                     )
                 } else {
                     Text(
                         text = statusText,
-                        color = cyanColor.copy(alpha = 0.85f),
+                        color = FridayCyan.copy(alpha = 0.9f),
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Light
+                        fontWeight = FontWeight.Normal
                     )
                 }
 
@@ -481,10 +513,13 @@ fun ProactiveVoiceScreen(
                             onClick = {
                                 isVentingActiveState = false
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = cyanColor),
-                            shape = RoundedCornerShape(12.dp)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FridayRoyalBlue,
+                                contentColor = FridayPureWhite
+                            ),
+                            shape = RoundedCornerShape(50)
                         ) {
-                            Text(text = "Finish & Save Journal", color = Color.Black, fontWeight = FontWeight.Bold)
+                            Text(text = "Finish & Save Journal", fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -495,10 +530,13 @@ fun ProactiveVoiceScreen(
                             appContainer.speechRecognizer.stopListening()
                             onDismiss()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
-                        shape = RoundedCornerShape(12.dp)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = FridayCardLight,
+                            contentColor = FridayText
+                        ),
+                        shape = RoundedCornerShape(50)
                     ) {
-                        Text(text = "Dismiss", color = Color.White)
+                        Text(text = "Dismiss")
                     }
                 }
             }

@@ -6,20 +6,27 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.health.friday.desktop.features.sensory.SensoryEngine
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.ui.components.GlassCard
-import com.health.friday.desktop.ui.components.reactiveGlow
 import com.health.friday.desktop.ui.spatial.glassAssembleEntrance
 import org.koin.core.context.GlobalContext
 
@@ -27,6 +34,7 @@ import org.koin.core.context.GlobalContext
 fun CommandSurfaceOverlay(
     isVisible: Boolean,
     onClose: () -> Unit,
+    onSubmitQuery: (String) -> Unit = {},
     onActionSelected: (String) -> Unit
 ) {
     val engine = remember { GlobalContext.get().get<CommandSurfaceEngine>() }
@@ -40,24 +48,29 @@ fun CommandSurfaceOverlay(
         }
     }
 
+    fun submitInput() {
+        val clean = inputText.trim()
+        if (clean.isEmpty()) return
+        inputText = ""
+        onSubmitQuery(clean)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isVisible) Color(0x66000000) else Color.Transparent) // Dims the rest of the OS
+            .background(if (isVisible) FridayBluePalette.BgRoot.copy(alpha = 0.72f) else Color.Transparent)
             .clickable { onClose() }
             .padding(top = 150.dp),
         contentAlignment = Alignment.TopCenter
     ) {
-        // The Glass Panel that snaps into place
         GlassCard(
+            cornerRadius = 28.dp,
             modifier = Modifier
-                .width(700.dp)
+                .width(720.dp)
                 .clickable(enabled = false) {}
                 .glassAssembleEntrance(isVisible)
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
-
-                // 1. The Unified Input Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -65,46 +78,61 @@ fun CommandSurfaceOverlay(
                     BasicTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
-                        textStyle = TextStyle(color = Color.White, fontSize = 28.sp),
-                        cursorBrush = SolidColor(Color(0xFF00E5FF)),
-                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = TextStyle(color = FridayBluePalette.PureWhite, fontSize = 22.sp),
+                        cursorBrush = SolidColor(FridayBluePalette.SkyBlue),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown) {
+                                    when (ev.key) {
+                                        Key.Enter -> {
+                                            submitInput()
+                                            true
+                                        }
+                                        Key.Escape -> {
+                                            onClose()
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                } else false
+                            },
                         decorationBox = { innerTextField ->
                             if (inputText.isEmpty()) {
-                                Text("Ask FRIDAY or type a command...", color = Color.White.copy(alpha = 0.3f), fontSize = 28.sp)
+                                Text(
+                                    "Ask FRIDAY, /task ..., /remind ..., /water 250 ...",
+                                    color = FridayBluePalette.MutedBlue.copy(alpha = 0.65f),
+                                    fontSize = 20.sp
+                                )
                             }
                             innerTextField()
                         }
                     )
 
-                    // Voice Input Trigger (Pulses when active)
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .reactiveGlow(isActive = false, shape = RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = "Voice Command", tint = Color(0xFF00E5FF))
+                    IconButton(onClick = { submitInput() }) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Execute Command", tint = FridayBluePalette.SkyBlue)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // 2. The Contextual Quick Actions (Chips)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     suggestions.forEach { action ->
-                        val chipColor = if (action.isPrimary) Color(0x4D00E5FF) else Color(0x1AFFFFFF)
-                        val textColor = if (action.isPrimary) Color(0xFF00E5FF) else Color.White
+                        val chipColor = if (action.isPrimary) FridayBluePalette.RoyalBlue else FridayBluePalette.BgElevated2
+                        val textColor = if (action.isPrimary) FridayBluePalette.PureWhite else FridayBluePalette.CloudWhiteBlue
 
                         Box(
                             modifier = Modifier
-                                .background(chipColor, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(50))
+                                .background(chipColor, RoundedCornerShape(50))
                                 .clickable { onActionSelected(action.id) }
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
-                            Text(action.title, color = textColor, fontSize = 14.sp)
+                            Text(action.title, color = textColor, fontSize = 13.sp)
                         }
                     }
                 }

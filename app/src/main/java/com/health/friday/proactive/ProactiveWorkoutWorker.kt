@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.health.friday.FridayApplication
+import com.health.friday.ui.liveupdate.FridayLiveUpdateManager
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
@@ -34,11 +35,16 @@ class ProactiveWorkoutWorker(
             val healthSummary = container.healthConnectRepository.getTodayHealth()
             if (healthSummary.steps < 4000) {
                 val nudgeId = container.nudgePolicy.recordNudge(NUDGE_TYPE)
-                ProactiveVoiceActivity.launch(
-                    context = context,
-                    message = "Hey boss, time for your evening walk or run! Ready to move?",
-                    nudgeType = NUDGE_TYPE,
-                    nudgeId = nudgeId
+                val appContext = context.applicationContext
+                val prompt = "You're at ${healthSummary.steps} steps today. Great window for an evening walk or run!"
+
+                FridayLiveUpdateManager.postActivityLiveUpdate(
+                    context = appContext,
+                    steps = healthSummary.steps.toInt(),
+                    stepGoal = 8000,
+                    message = prompt,
+                    nudgeId = nudgeId,
+                    speakText = prompt
                 )
             }
         }

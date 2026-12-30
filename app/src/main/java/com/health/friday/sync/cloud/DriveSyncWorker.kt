@@ -55,6 +55,7 @@ class DriveSyncWorker(
 
     companion object {
         const val UNIQUE_PERIODIC_WORK_NAME = "friday_drive_sync_periodic"
+        private const val UNIQUE_ONETIME_WORK_NAME = "friday_drive_sync_now"
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()
@@ -73,6 +74,21 @@ class DriveSyncWorker(
                 .enqueueUniquePeriodicWork(
                     UNIQUE_PERIODIC_WORK_NAME,
                     ExistingPeriodicWorkPolicy.KEEP,
+                    request
+                )
+        }
+
+        fun runNow(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = androidx.work.OneTimeWorkRequestBuilder<DriveSyncWorker>()
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork(
+                    UNIQUE_ONETIME_WORK_NAME,
+                    androidx.work.ExistingWorkPolicy.KEEP,
                     request
                 )
         }

@@ -11,5 +11,6 @@ data class JournalEntryDto(
     val content: String,
     val sentiment: JournalSentiment = JournalSentiment.NEUTRAL,
     val tags: List<String> = emptyList(),
-    val timestamp: Long = 0L
+    val timestamp: Long = 0L,
+    val feedback: String? = null
 )

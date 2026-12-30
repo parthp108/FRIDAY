@@ -9,15 +9,25 @@ class MemoryTool(
     private val graphManager: GraphManager? = null
 ) : AiTool {
     override val name = "manage_memory"
-    override val description = "Saves or deletes permanent facts about the user (e.g., preferences, allergies, goals). Use to remember important details across sessions."
+    override val description = "Saves, queries, or deletes permanent facts about the user (e.g., preferences, allergies, goals) in the Memory Graph."
     override val parameters = listOf(
-        AiToolParameter("action", "Either 'save' or 'delete'", required = true),
-        AiToolParameter("fact", "The exact fact to save or delete", required = true)
+        AiToolParameter("action", "Either 'save', 'query', or 'delete'", required = true),
+        AiToolParameter("fact", "The exact fact to save/delete, or topic query", required = true)
     )
 
     override suspend fun execute(arguments: Map<String, String>): String {
         val action = arguments["action"]?.trim()?.lowercase() ?: return "Missing action"
         val factStr = arguments["fact"]?.trim() ?: return "Missing fact"
+
+        if (action == "query" || action == "search") {
+            return if (graphManager != null) {
+                graphManager.queryGraphMemory(factStr)
+            } else {
+                val matches = dao.getAllFacts().filter { it.fact.contains(factStr, ignoreCase = true) }
+                if (matches.isEmpty()) "No matching memories found for '$factStr'."
+                else matches.joinToString("\n") { "- ${it.fact}" }
+            }
+        }
 
         val facts = dao.getAllFacts()
 
@@ -34,11 +44,15 @@ class MemoryTool(
         } else if (action == "delete") {
             val toDelete = facts.firstOrNull { it.fact.contains(factStr, ignoreCase = true) }
             if (toDelete != null) {
-                dao.deleteFact(toDelete)
+                if (graphManager != null) {
+                    graphManager.deleteMemory(toDelete)
+                } else {
+                    dao.deleteFact(toDelete)
+                }
                 return "Forgot: ${toDelete.fact}"
             }
             return "Fact not found to delete."
         }
-        return "Unknown action. Use 'save' or 'delete'."
+        return "Unknown action. Use 'save', 'query', or 'delete'."
     }
 }

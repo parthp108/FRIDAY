@@ -74,6 +74,18 @@ fun JournalEntry.toCloudSyncPayload(): JsonObject =
         )
     ).jsonObject
 
+fun Reminder.toCloudSyncPayload(): JsonObject =
+    syncPayloadJson.encodeToJsonElement(
+        ReminderSyncPayload.serializer(),
+        ReminderSyncPayload(
+            syncId = syncId,
+            title = title,
+            timeMillis = timeMillis,
+            enabled = enabled,
+            repeatDaily = repeatDaily
+        )
+    ).jsonObject
+
 fun DailySignalsEntity.toCloudSyncPayload(
     sourceDeviceId: String
 ): JsonObject =

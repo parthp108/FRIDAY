@@ -1,6 +1,7 @@
 package com.health.friday.ai
 
 import android.util.Log
+import com.health.friday.ai.tools.WebSearchTool
 import com.health.friday.device.ThermalGuard
 import com.health.friday.settings.SettingsRepository
 import kotlin.coroutines.cancellation.CancellationException
@@ -15,6 +16,8 @@ class RoutingAiClient(
     @Volatile
     private var activeClient: AiClient? = null
 
+    private val webSearchTool by lazy { WebSearchTool() }
+
     override suspend fun sendMessage(
         messages: List<AiMessage>,
         context: AiContext,
@@ -28,12 +31,31 @@ class RoutingAiClient(
         val lastUserText = messages.lastOrNull { it.role == "user" }?.content.orEmpty()
         val hasCloudKey = settings.getApiKey().isNotBlank()
 
+        var effectiveContext = context
+        if (requiresWebSearch(lastUserText)) {
+            try {
+                Log.i(TAG, "🔍 [WEB SEARCH] Fetching live internet facts for: '$lastUserText'")
+                val webResults = webSearchTool.execute(mapOf("query" to lastUserText))
+                if (webResults.isNotBlank() && !webResults.contains("No live internet results found")) {
+                    val augmentedSummary = if (context.summary.isBlank()) {
+                        webResults
+                    } else {
+                        "${context.summary}\n\n[LIVE INTERNET SEARCH RESULTS]\n$webResults"
+                    }
+                    effectiveContext = context.copy(summary = augmentedSummary)
+                    Log.i(TAG, "✅ [WEB SEARCH] Pre-fetched ${webResults.length} chars of live search data")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "⚠️ Web search pre-fetch failed: ${e.message}")
+            }
+        }
+
         // 1. If the user is asking a vast world-knowledge, academic, or live-internet question
         //    AND Cloud Gemini is available, route to Cloud first for deep, intelligent answers.
         if (hasCloudKey && !isPersonalAppCommand(lastUserText)) {
             try {
                 Log.i(TAG, "🔀 [ROUTER] Route 1: Sending world-knowledge query to Cloud Gemini LLM...")
-                val cloud = cloudClient.sendMessage(messages, context, onPartialResponse)
+                val cloud = cloudClient.sendMessage(messages, effectiveContext, onPartialResponse)
                 if (isUsable(cloud)) {
                     Log.i(TAG, "✅ [ROUTER MATCH] Handled by Cloud Gemini LLM")
                     activeClient = cloudClient
@@ -46,7 +68,7 @@ class RoutingAiClient(
             }
         }
 
-        // 2. Local Gemma / Qwen (handles personal app commands, offline chat, and offline web_search calls)
+        // 2. Local Gemma / Qwen (handles personal app commands, offline chat, and augmented web_search calls)
         val canRunLocalLlm = localLlmClient != null &&
                 settings.isLocalLlmEnabled() &&
                 thermalGuard?.isDeviceOverheating() != true
@@ -54,7 +76,7 @@ class RoutingAiClient(
         if (canRunLocalLlm && localLlmClient != null) {
             try {
                 Log.i(TAG, "🔀 [ROUTER] Route 2: Sending request to On-device Local LLM...")
-                val local = localLlmClient.sendMessage(messages, context, onPartialResponse)
+                val local = localLlmClient.sendMessage(messages, effectiveContext, onPartialResponse)
                 val localFailedOrRefused = isLocalRefusalOrError(local.message)
 
                 if (!localFailedOrRefused && isUsable(local)) {
@@ -90,6 +112,17 @@ class RoutingAiClient(
             }
         }
 
+        val client = localLlmClient
+        if (client != null && settings.isLocalLlmEnabled()) {
+            val localCheck = runCatching { client.sendMessage(messages, context, null) }.getOrNull()
+            if (localCheck != null && localCheck.message.startsWith("LOCAL_LLM_UNAVAILABLE:")) {
+                val cleanReason = localCheck.message.removePrefix("LOCAL_LLM_UNAVAILABLE:").trim()
+                return AiResponse(
+                    message = "On-Device AI Notice:\n\n$cleanReason\n\n💡 Tip: Android MediaPipe requires a .task or .bin model file (e.g. qwen3-1.7b-q4_k_m.task). You can also set a free Gemini API Key in Settings for Cloud AI."
+                )
+            }
+        }
+
         return AiResponse(message = "I couldn't process that request right now. Please check your AI model or connection settings.")
     }
 
@@ -106,6 +139,18 @@ class RoutingAiClient(
             "journal", "energy forecast", "focus mode", "dnd"
         )
         return appKeywords.any { lower.contains(it) }
+    }
+
+    private fun requiresWebSearch(text: String): Boolean {
+        if (text.isBlank() || isPersonalAppCommand(text)) return false
+        val lower = text.lowercase()
+        val triggers = listOf(
+            "who is", "who was", "who are", "tell me about", "what is", "where is",
+            "when is", "when did", "how does", "how to", "latest", "news", "weather",
+            "temperature", "mcu", "marvel", "movie", "film", "actor", "character",
+            "release date", "wikipedia", "search", "google", "info on", "about"
+        )
+        return triggers.any { lower.contains(it) }
     }
 
     /**

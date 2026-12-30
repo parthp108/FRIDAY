@@ -12,8 +12,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import com.health.friday.desktop.theme.FridayBluePalette
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -23,98 +25,98 @@ fun ExpressiveOrbRenderer(
     context: OrbContext,
     modifier: Modifier = Modifier
 ) {
-    // 1. Core Physics & Timing
     val transition = rememberInfiniteTransition()
     val time by transition.animateFloat(
         initialValue = 0f, targetValue = 2 * PI.toFloat(),
-        animationSpec = infiniteRepeatable(tween(if (context.emotion == OrbEmotion.THINKING) 1000 else 4000, easing = LinearEasing))
+        animationSpec = infiniteRepeatable(tween(if (context.emotion == OrbEmotion.THINKING) 1400 else 4200, easing = LinearEasing))
     )
 
-    // 2. Emotional Color Mapping
     val targetColor = when (context.emotion) {
-        OrbEmotion.IDLE -> Color(0x6600E5FF)
-        OrbEmotion.LISTENING -> Color(0xFF00E5FF)
-        OrbEmotion.THINKING -> Color(0xFFB388FF) // Deep Purple for processing
-        OrbEmotion.SPEAKING -> Color(0xFF00E5FF)
-        OrbEmotion.ALERT -> Color(0xFFFF3B30)
+        OrbEmotion.IDLE -> FridayBluePalette.SkyBlue.copy(alpha = 0.72f)
+        OrbEmotion.LISTENING -> FridayBluePalette.IceBlue
+        OrbEmotion.THINKING -> FridayBluePalette.RoyalBlue
+        OrbEmotion.SPEAKING -> FridayBluePalette.CloudWhiteBlue
+        OrbEmotion.ALERT -> FridayBluePalette.PureWhite
     }
     val orbColor by animateColorAsState(targetColor, tween(500))
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val baseCenter = Offset(size.width / 2, size.height / 2)
-        // Shift the entire rendering center based on mouse proximity
         val center = baseCenter + context.lookVector
         val baseRadius = size.minDimension / 4
 
-        // The Glowing Core
+        // Soft glowing blue-white core
         drawCircle(
-            brush = Brush.radialGradient(listOf(orbColor, Color.Transparent), center, baseRadius * 1.5f),
-            radius = baseRadius * 1.5f,
+            brush = Brush.radialGradient(
+                listOf(
+                    FridayBluePalette.PureWhite.copy(alpha = 0.85f),
+                    orbColor.copy(alpha = 0.65f),
+                    Color.Transparent
+                ),
+                center,
+                baseRadius * 1.65f
+            ),
+            radius = baseRadius * 1.65f,
             center = center,
-            blendMode = BlendMode.Screen
+            blendMode = BlendMode.SrcOver
         )
 
-        // Shape Shifting based on state
         when (context.emotion) {
             OrbEmotion.IDLE -> {
-                // Gentle Breathing Rings
-                val breath = sin(time) * 5f
+                val breath = sin(time) * 4f
                 for (i in 1..3) {
                     drawCircle(
-                        color = orbColor.copy(alpha = 0.5f / i),
-                        radius = baseRadius + (i * 15f) + breath,
+                        color = orbColor.copy(alpha = 0.42f / i),
+                        radius = baseRadius + (i * 14f) + breath,
                         center = center,
-                        style = Stroke(width = 2f)
+                        style = Stroke(width = 2.2f)
                     )
                 }
             }
             OrbEmotion.THINKING -> {
-                // Inward Spiral
                 rotate(degrees = (time * 180f / PI.toFloat())) {
                     val spiralPath = Path().apply {
-                        for (i in 0..360 step 10) {
+                        for (i in 0..360 step 8) {
                             val rad = (i * PI / 180).toFloat()
-                            // Radius shrinks as it spirals inward
-                            val r = baseRadius * 2f * (1f - (i / 360f))
+                            val r = baseRadius * 1.75f * (1f - (i / 400f))
                             val x = center.x + cos(rad) * r
                             val y = center.y + sin(rad) * r
                             if (i == 0) moveTo(x, y) else lineTo(x, y)
                         }
                     }
-                    drawPath(spiralPath, orbColor, style = Stroke(width = 3f))
+                    drawPath(
+                        spiralPath,
+                        orbColor.copy(alpha = 0.85f),
+                        style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+                    )
                 }
             }
             OrbEmotion.SPEAKING, OrbEmotion.LISTENING -> {
-                // Audio Reactive Spikes (Starburst)
-                val spikePath = Path()
-                val points = 64
+                // Smooth organic harmonic wave ring (non-spiky)
+                val wavePath = Path()
+                val points = 72
                 for (i in 0..points) {
                     val angle = (i * 2 * PI / points).toFloat()
-                    // Random noise scaled by the audio amplitude
-                    val noise = (sin(angle * 10 + time * 5) * context.amplitude * 40f)
-                    val r = baseRadius + 10f + noise
-
+                    val harmonic = (sin(angle * 3 + time * 3) + cos(angle * 2 - time * 2)) * context.amplitude * 12f
+                    val r = baseRadius + 10f + harmonic
                     val x = center.x + cos(angle) * r
                     val y = center.y + sin(angle) * r
-                    if (i == 0) spikePath.moveTo(x, y) else spikePath.lineTo(x, y)
+                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
                 }
-                spikePath.close()
-                drawPath(spikePath, orbColor, style = Stroke(width = 2f), blendMode = BlendMode.Screen)
+                wavePath.close()
+                drawPath(wavePath, orbColor, style = Stroke(width = 2.4f, cap = StrokeCap.Round), blendMode = BlendMode.SrcOver)
             }
             OrbEmotion.ALERT -> {
-                // Sharp, jagged math for ALERT state
-                val spikePath = Path()
-                val points = 32
-                for (i in 0..points) {
-                    val angle = (i * 2 * PI / points).toFloat()
-                    val noise = (if (i % 2 == 0) 25f else -15f) + (sin(angle * 6 + time * 8) * 15f)
-                    val r = baseRadius + 15f + noise
-                    val x = center.x + cos(angle) * r
-                    val y = center.y + sin(angle) * r
-                    if (i == 0) spikePath.moveTo(x, y) else spikePath.lineTo(x, y)
+                // Smooth pulsing luminous frost rings (non-jagged)
+                val pulse = (sin(time * 3f) * 0.5f + 0.5f) * 10f
+                for (i in 1..3) {
+                    drawCircle(
+                        color = FridayBluePalette.CloudWhiteBlue.copy(alpha = 0.7f / i),
+                        radius = baseRadius + (i * 11f) + pulse,
+                        center = center,
+                        style = Stroke(width = 2.6f)
+                    )
                 }
-                spikePath.close()
-                drawPath(spikePath, orbColor, style = Stroke(width = 2.5f), blendMode = BlendMode.Screen)
             }
         }
     }

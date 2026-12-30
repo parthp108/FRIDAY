@@ -88,6 +88,27 @@ class SpotifyWebApiClient(
         response.isSuccess || response.code == 204
     }
 
+    suspend fun pausePlayback(): Boolean = sendPlayerCommand("PUT", "pause")
+
+    suspend fun skipToNext(): Boolean = sendPlayerCommand("POST", "next")
+
+    suspend fun skipToPrevious(): Boolean = sendPlayerCommand("POST", "previous")
+
+    private suspend fun sendPlayerCommand(method: String, endpoint: String): Boolean = withContext(Dispatchers.IO) {
+        val token = spotifyAuth.getAccessToken() ?: return@withContext false
+        val response = try {
+            SpotifyHttp.request(
+                method = method,
+                url = "$API_BASE/me/player/$endpoint",
+                headers = mapOf("Authorization" to "Bearer $token")
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Spotify player command '$endpoint' failed", e)
+            return@withContext false
+        }
+        response.isSuccess || response.code == 204
+    }
+
     private fun wakeSpotifyBackground() {
         try {
             val mediaIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {

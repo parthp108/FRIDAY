@@ -6,6 +6,7 @@ import com.health.friday.desktop.repository.NutritionRepository
 import com.health.friday.desktop.repository.TasksRepository
 import com.health.friday.shared.models.DailySignalDto
 import com.health.friday.shared.models.FridayMealDto
+import com.health.friday.shared.models.FridayReminderDto
 import com.health.friday.shared.models.FridayTaskDto
 import com.health.friday.shared.models.HydrationLogDto
 import com.health.friday.shared.sync.cloud.CloudSyncEntityTypes
@@ -14,6 +15,7 @@ import com.health.friday.shared.sync.cloud.GoalSyncPayload
 import com.health.friday.shared.sync.cloud.HealthRecordSyncPayload
 import com.health.friday.shared.sync.cloud.JournalSyncPayload
 import com.health.friday.shared.sync.cloud.MealSyncPayload
+import com.health.friday.shared.sync.cloud.ReminderSyncPayload
 import com.health.friday.shared.sync.cloud.SyncOperation
 import com.health.friday.shared.sync.cloud.SyncOperationType
 import com.health.friday.shared.sync.cloud.TodoSyncPayload
@@ -112,6 +114,25 @@ class DesktopCloudSyncRemoteApplier(
                 }
             tasksRepository.setCloudJournalEntries(journalEntries)
 
+            val reminders = active.filter { it.entityType == CloudSyncEntityTypes.REMINDER }
+                .mapNotNull { row ->
+                    runCatching {
+                        val payload = decode<ReminderSyncPayload>(row.payloadJson, "reminder")
+                        FridayReminderDto(
+                            id = payload.syncId,
+                            message = payload.title,
+                            timeMillis = payload.timeMillis,
+                            isTriggered = !payload.enabled,
+                            isRecurring = payload.repeatDaily
+                        )
+                    }.getOrNull()
+                }
+            val deletedReminderIds = records.asSequence()
+                .filter { it.entityType == CloudSyncEntityTypes.REMINDER && it.isDeleted }
+                .map { it.entityId }
+                .toSet()
+            tasksRepository.setCloudReminders(reminders, deletedReminderIds)
+
             val healthRecords = active.filter { it.entityType == CloudSyncEntityTypes.HEALTH_RECORD }
                 .mapNotNull { row ->
                     runCatching {
@@ -173,6 +194,7 @@ class DesktopCloudSyncRemoteApplier(
                 CloudSyncEntityTypes.TODO,
                 CloudSyncEntityTypes.GOAL,
                 CloudSyncEntityTypes.JOURNAL_ENTRY,
+                CloudSyncEntityTypes.REMINDER,
                 CloudSyncEntityTypes.DAILY_SIGNALS,
                 CloudSyncEntityTypes.HEALTH_RECORD
             )) { "Unsupported cloud sync entity type: ${operation.entityType}" }
@@ -236,6 +258,9 @@ class DesktopCloudSyncRemoteApplier(
                 CloudSyncEntityTypes.JOURNAL_ENTRY -> require(
                     json.decodeFromJsonElement(JournalSyncPayload.serializer(), payload).syncId == entityId
                 ) { "Journal payload syncId does not match operation entityId." }
+                CloudSyncEntityTypes.REMINDER -> require(
+                    json.decodeFromJsonElement(ReminderSyncPayload.serializer(), payload).syncId == entityId
+                ) { "Reminder payload syncId does not match operation entityId." }
                 CloudSyncEntityTypes.DAILY_SIGNALS -> {
                     val value = json.decodeFromJsonElement(DailySignalsSyncPayload.serializer(), payload)
                     require(value.date.isNotBlank() && value.sourceDeviceId.isNotBlank()) {

@@ -12,7 +12,9 @@ import java.net.URLEncoder
 internal data class DriveVaultFile(
     val id: String,
     val name: String,
-    val modifiedTime: String? = null
+    val modifiedTime: String? = null,
+    val createdTime: String? = null,
+    val fridayApp: String? = null
 )
 
 internal data class DriveFilePage(
@@ -35,11 +37,16 @@ internal object DriveFilePageParser {
                 val item = array.optJSONObject(index) ?: continue
                 val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
                 val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
+                val fridayApp = item.optJSONObject("appProperties")
+                    ?.optString("fridayApp")
+                    ?.takeIf { it.isNotBlank() }
                 add(
                     DriveVaultFile(
                         id = id,
                         name = name,
-                        modifiedTime = item.optString("modifiedTime").takeIf { it.isNotBlank() }
+                        modifiedTime = item.optString("modifiedTime").takeIf { it.isNotBlank() },
+                        createdTime = item.optString("createdTime").takeIf { it.isNotBlank() },
+                        fridayApp = fridayApp
                     )
                 )
             }
@@ -59,13 +66,16 @@ class DriveVaultClient {
     @Volatile
     private var cachedFolderId: String? = null
 
+    fun clearFolderCache() {
+        cachedFolderId = null
+    }
+
     suspend fun ensureVaultFolder(accessToken: String): String = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank())
         cachedFolderId?.let { return@withContext it }
 
         val query = "name = '$VAULT_FOLDER_NAME' and mimeType = '$FOLDER_MIME' and trashed = false"
-        val existing = listAllFiles(accessToken, query)
-            .firstOrNull { it.name == VAULT_FOLDER_NAME }
+        val existing = selectCanonicalVaultFolder(listAllFiles(accessToken, query))
         if (existing != null) {
             cachedFolderId = existing.id
             return@withContext existing.id
@@ -153,13 +163,20 @@ class DriveVaultClient {
                 .sortedBy { it.name }
         }
 
+    internal suspend fun listRecoveryEnvelopes(
+        accessToken: String,
+        folderId: String
+    ): List<DriveVaultFile> = withContext(Dispatchers.IO) {
+        val query = "'$folderId' in parents and trashed = false"
+        listAllFiles(accessToken, query)
+            .filter { it.name.startsWith(RECOVERY_FILE_PREFIX) && it.name.endsWith(RECOVERY_FILE_SUFFIX) }
+    }
+
     internal suspend fun findLatestRecoveryEnvelope(
         accessToken: String,
         folderId: String
     ): DriveVaultFile? = withContext(Dispatchers.IO) {
-        val query = "'$folderId' in parents and trashed = false"
-        listAllFiles(accessToken, query)
-            .filter { it.name.startsWith(RECOVERY_FILE_PREFIX) && it.name.endsWith(RECOVERY_FILE_SUFFIX) }
+        listRecoveryEnvelopes(accessToken, folderId)
             .maxByOrNull { file ->
                 file.name.removePrefix(RECOVERY_FILE_PREFIX)
                     .removeSuffix(RECOVERY_FILE_SUFFIX)
@@ -187,7 +204,7 @@ class DriveVaultClient {
             check(seenTokens.add(currentToken)) {
                 "Google Drive repeated a page token in fetchChanges; stopping pagination"
             }
-            val url = "$DRIVE_API/changes?pageToken=$currentToken&fields=nextPageToken,newStartPageToken,changes(removed,file(id,name,parents,trashed))"
+            val url = "$DRIVE_API/changes?pageToken=${encodeQuery(currentToken)}&spaces=drive&pageSize=1000&fields=nextPageToken,newStartPageToken,changes(removed,file(id,name,parents,trashed))"
             val response = request(accessToken, "GET", url)
 
             val root = JSONObject(response)
@@ -265,8 +282,9 @@ class DriveVaultClient {
         do {
             val params = buildString {
                 append("q=").append(encodeQuery(query))
+                append("&spaces=drive")
                 append("&pageSize=1000")
-                append("&fields=nextPageToken,files(id,name,modifiedTime)")
+                append("&fields=nextPageToken,files(id,name,modifiedTime,createdTime,appProperties)")
                 pageToken?.let { append("&pageToken=").append(encodeQuery(it)) }
             }
             val body = request(
@@ -347,6 +365,16 @@ class DriveVaultClient {
 
     private fun encodeQuery(value: String): String = URLEncoder.encode(value, "UTF-8")
     private fun encodePathSegment(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    internal fun selectCanonicalVaultFolder(candidates: List<DriveVaultFile>): DriveVaultFile? =
+        candidates
+            .filter { it.name == VAULT_FOLDER_NAME }
+            .sortedWith(
+                compareByDescending<DriveVaultFile> { it.fridayApp == "FRIDAY" }
+                    .thenBy { it.createdTime ?: "9999" }
+                    .thenBy { it.id }
+            )
+            .firstOrNull()
 
     companion object {
         const val VAULT_FOLDER_NAME = "FRIDAY_Vault"

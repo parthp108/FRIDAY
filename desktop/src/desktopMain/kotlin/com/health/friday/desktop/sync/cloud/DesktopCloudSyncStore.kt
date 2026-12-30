@@ -75,7 +75,8 @@ class DesktopCloudSyncStore internal constructor(
     private val fileStore: DpapiFileStore = DpapiFileStore(
         DpapiFileStore.appDataFile(STATE_FILE_NAME)
     ),
-    private val onOperationEnqueued: (() -> Unit)? = null
+    private val onOperationEnqueued: (() -> Unit)? = null,
+    private val onStateCorrupted: ((String) -> Unit)? = null
 ) : CloudSyncStore {
     private val lock = Any()
     private val json = Json {
@@ -372,7 +373,17 @@ class DesktopCloudSyncStore internal constructor(
     }
 
     private fun readState(): DesktopCloudSyncDiskState {
-        val plaintext = fileStore.read() ?: return DesktopCloudSyncDiskState()
+        val plaintext = try {
+            fileStore.read() ?: return DesktopCloudSyncDiskState()
+        } catch (e: Exception) {
+            val backupPath = fileStore.backupCorrupt()
+            val msg = "Desktop sync state could not be decrypted (${e.message}); backed up to ${backupPath?.fileName ?: "backup"} and started fresh."
+            System.err.println("[DesktopCloudSyncStore] $msg")
+            onStateCorrupted?.invoke(msg)
+            val freshState = DesktopCloudSyncDiskState()
+            runCatching { writeState(freshState) }
+            return freshState
+        }
         try {
             require(plaintext.size <= MAX_STATE_BYTES) {
                 "FRIDAY desktop cloud-sync state exceeds the supported size limit."
@@ -382,7 +393,10 @@ class DesktopCloudSyncStore internal constructor(
                     String(plaintext, StandardCharsets.UTF_8)
                 )
             }.getOrElse { e ->
-                System.err.println("[DesktopCloudSyncStore] Saved state corrupted or unparseable: ${e.message}")
+                val backupPath = fileStore.backupCorrupt()
+                val msg = "Desktop sync state was corrupted (${e.message}); backed up to ${backupPath?.fileName ?: "backup"} and reset local cache."
+                System.err.println("[DesktopCloudSyncStore] $msg")
+                onStateCorrupted?.invoke(msg)
                 val freshState = DesktopCloudSyncDiskState()
                 runCatching { writeState(freshState) }
                 return freshState

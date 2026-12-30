@@ -9,8 +9,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.health.friday.desktop.theme.FridayBluePalette
 import com.health.friday.desktop.ui.components.WidgetContainer
 import com.health.friday.shared.models.DailySignalDto
 
@@ -28,7 +28,7 @@ fun HealthVitalsWidget(
             Icon(
                 imageVector = Icons.Default.Favorite,
                 contentDescription = "Health",
-                tint = Color(0xFFFF3B30),
+                tint = FridayBluePalette.SkyBlue,
                 modifier = Modifier.size(48.dp)
             )
             Spacer(modifier = Modifier.height(16.dp))
@@ -36,13 +36,13 @@ fun HealthVitalsWidget(
             Text(
                 text = signals.sleepScore?.let { "Sleep Score: $it%" } ?: "Sleep: Synced live",
                 style = MaterialTheme.typography.headlineMedium,
-                color = Color.White
+                color = FridayBluePalette.PureWhite
             )
 
             Text(
                 text = signals.waterIntakeMl?.let { "Hydration: $it ml" } ?: "Water: Goal 2,500 ml",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f)
+                color = FridayBluePalette.MutedBlue
             )
         }
     }

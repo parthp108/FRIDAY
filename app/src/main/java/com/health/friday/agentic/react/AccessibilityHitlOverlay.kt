@@ -34,24 +34,24 @@ class AccessibilityHitlOverlay(
 
             val container = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(40, 32, 40, 32)
+                setPadding(44, 36, 44, 36)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#F210141D"))
-                    cornerRadius = 36f
-                    setStroke(3, Color.parseColor("#00E5FF"))
+                    setColor(Color.parseColor("#F7FFFFFF"))
+                    cornerRadius = 56f
+                    setStroke(2, Color.parseColor("#FFD6E6FF"))
                 }
             }
 
             val titleView = TextView(service).apply {
-                text = "FRIDAY // SECURITY GATE (TIER 2 COMMIT)"
-                setTextColor(Color.parseColor("#00E5FF"))
-                textSize = 12f
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                text = "FRIDAY • Confirm Action"
+                setTextColor(Color.parseColor("#1D4ED8"))
+                textSize = 13f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
 
             val bodyView = TextView(service).apply {
                 text = "$actionSummary\nTarget: \"$targetLabel\""
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#0B1E42"))
                 textSize = 14f
                 setPadding(0, 12, 0, 20)
             }
@@ -70,18 +70,18 @@ class AccessibilityHitlOverlay(
             }
 
             val abortBtn = Button(service).apply {
-                text = "ABORT"
-                setTextColor(Color.parseColor("#FF5252"))
+                text = "Cancel"
+                setTextColor(Color.parseColor("#5371A0"))
                 setBackgroundColor(Color.TRANSPARENT)
                 setOnClickListener { dismissOverlay(false) }
             }
 
             val confirmBtn = Button(service).apply {
-                text = "CONFIRM"
-                setTextColor(Color.BLACK)
+                text = "Confirm"
+                setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#00E676"))
-                    cornerRadius = 20f
+                    setColor(Color.parseColor("#2563EB"))
+                    cornerRadius = 100f
                 }
                 setOnClickListener { dismissOverlay(true) }
             }

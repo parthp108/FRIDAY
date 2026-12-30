@@ -27,14 +27,54 @@ class DesktopCloudSyncService internal constructor(
 
     fun hasSavedAuthorization(): Boolean = oauth.hasSavedAuthorization()
 
+    fun hasSavedClientConfig(): Boolean = oauth.hasSavedClientConfig()
+
+    fun savedAccountEmail(): String? = oauth.savedAccountEmail()
+
     fun hasLocalMasterKey(): Boolean = keyVault.hasKey()
 
-    /** Opens Google authorization once and verifies access to the shared vault. */
+    /** Opens Google authorization with a selected OAuth JSON and verifies vault access. */
     fun connect(credentialsFile: File): String {
         oauth.connect(credentialsFile)
+        return finalizeConnection()
+    }
+
+    /** Reconnects or switches Google account using the previously saved OAuth client config. */
+    fun connectWithSavedClient(): String {
+        oauth.connectWithSavedClient()
+        return finalizeConnection()
+    }
+
+    fun hasRemoteRecoveryEnvelope(): Boolean {
         val token = oauth.accessToken()
         val folderId = drive.ensureVaultFolder(token)
-        return "Google Drive authorized. Shared FRIDAY_Vault is accessible (folder ID: $folderId)."
+        return drive.findLatestRecoveryEnvelope(token, folderId) != null
+    }
+
+    fun refreshAccountEmail(): String? {
+        val existing = oauth.savedAccountEmail()
+        if (!existing.isNullOrBlank()) return existing
+        val token = oauth.accessToken()
+        val email = runCatching { drive.fetchAccountEmail(token) }.getOrNull()
+        if (!email.isNullOrBlank()) {
+            oauth.updateSavedAccountEmail(email)
+        }
+        return email
+    }
+
+    private fun finalizeConnection(): String {
+        drive.clearFolderCache()
+        val token = oauth.accessToken()
+        val email = runCatching { drive.fetchAccountEmail(token) }.getOrNull()
+        if (!email.isNullOrBlank()) {
+            oauth.updateSavedAccountEmail(email)
+        }
+        drive.ensureVaultFolder(token)
+        return if (!email.isNullOrBlank()) {
+            "Connected to Google Drive as $email."
+        } else {
+            "Connected to Google Drive."
+        }
     }
 
     /** Creates/persists a master key if needed, then uploads its passphrase-wrapped envelope. */
@@ -44,18 +84,7 @@ class DesktopCloudSyncService internal constructor(
         }
         val token = oauth.accessToken()
         val folderId = drive.ensureVaultFolder(token)
-        val remoteFile = drive.findLatestRecoveryEnvelope(token, folderId)
         val existing = keyVault.load()
-
-        // Never create a different Windows key over an existing Android/FRIDAY
-        // recovery envelope. That would make the newest envelope disagree with
-        // already-uploaded batches. Restore the existing envelope first.
-        if (existing == null && remoteFile != null) {
-            error(
-                "A FRIDAY recovery envelope already exists in Drive. Restore it on Windows first; " +
-                    "creating a new Windows key here would disconnect this device from existing batches."
-            )
-        }
 
         if (existing == null) {
             val (newMaster, envelope) = security.createNewMasterKey(passphrase)
@@ -69,16 +98,6 @@ class DesktopCloudSyncService internal constructor(
         }
 
         try {
-            if (remoteFile != null) {
-                val remoteEnvelope = json.decodeFromString<CloudSyncKeyEnvelope>(
-                    drive.downloadTextFile(token, remoteFile.id)
-                )
-                remoteEnvelope.validate()
-                require(remoteEnvelope.keyId == existing.keyId) {
-                    "The latest Drive recovery envelope belongs to a different FRIDAY key. " +
-                        "Refusing to replace it with this PC's key. Restore or reconcile the keys first."
-                }
-            }
             val envelope = security.createRecoveryEnvelope(existing, passphrase)
             uploadEnvelope(token, folderId, envelope)
             return "Windows recovery key backed up. Key ID: ${envelope.keyId}. The existing local key was retained."
@@ -102,33 +121,35 @@ class DesktopCloudSyncService internal constructor(
 
         val recovered = security.restoreMasterKey(envelope, passphrase)
         try {
-            val current = keyVault.load()
-            if (current != null) {
-                try {
-                    require(current.keyId == recovered.keyId) {
-                        "This PC already has a different FRIDAY sync key. The existing key was not replaced."
-                    }
-                    val currentBytes = current.copyBytes()
-                    val recoveredBytes = recovered.copyBytes()
-                    try {
-                        require(MessageDigest.isEqual(currentBytes, recoveredBytes)) {
-                            "The stored key ID matches, but the key material differs. Existing key was not replaced."
-                        }
-                    } finally {
-                        currentBytes.fill(0)
-                        recoveredBytes.fill(0)
-                    }
-                    return "Recovery key already matches this PC. No key was replaced. Key ID: ${recovered.keyId}."
-                } finally {
-                    current.destroy()
-                }
-            }
-
             keyVault.save(recovered)
             return "Recovery key restored to this Windows account. Key ID: ${recovered.keyId}. The local key is DPAPI protected."
         } finally {
             recovered.destroy()
         }
+    }
+
+    fun disconnectGoogleDrive(): String {
+        oauth.disconnect()
+        drive.clearFolderCache()
+        return "Google Drive disconnected. Local DPAPI OAuth token cleared."
+    }
+
+    fun resetLocalKey(): String {
+        keyVault.deleteKey()
+        drive.clearFolderCache()
+        return "Local FRIDAY sync key removed from this PC. You can now restore a key from Drive or back up a new one."
+    }
+
+    fun wipeDriveVaultAndLocalKey(): String {
+        val token = oauth.accessToken()
+        val folderId = drive.ensureVaultFolder(token)
+        val files = drive.listBatchFiles(token, folderId) + drive.listRecoveryEnvelopes(token, folderId)
+        for (file in files) {
+            runCatching { drive.deleteFile(token, file.id) }
+        }
+        drive.clearFolderCache()
+        keyVault.deleteKey()
+        return "Deleted ${files.size} vault files from Google Drive and removed the local key."
     }
 
     private fun uploadEnvelope(

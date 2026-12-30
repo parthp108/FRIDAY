@@ -21,7 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -32,6 +31,7 @@ import com.health.friday.desktop.features.sensory.SensoryEngine
 import com.health.friday.desktop.features.widgets.WidgetConfig
 import com.health.friday.desktop.features.widgets.WidgetType
 import com.health.friday.desktop.features.windows.WindowManager
+import com.health.friday.desktop.theme.FridayBluePalette
 import org.koin.core.context.GlobalContext
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -63,8 +63,6 @@ fun WidgetContainer(
             .onPointerEvent(PointerEventType.Exit) { isHovered = false }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-
-            // Auto-hiding header (appears on hover or when pinned)
             AnimatedVisibility(
                 visible = isHovered || isPinned,
                 enter = fadeIn(),
@@ -78,11 +76,10 @@ fun WidgetContainer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Drag Handle
                     Icon(
                         imageVector = Icons.Default.DragIndicator,
                         contentDescription = "Drag Widget",
-                        tint = Color.White.copy(alpha = 0.5f),
+                        tint = FridayBluePalette.MutedBlue,
                         modifier = Modifier
                             .pointerInput(Unit) {
                                 detectDragGestures { change, dragAmount ->
@@ -92,7 +89,7 @@ fun WidgetContainer(
                             }
                     )
 
-                    Text(title, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                    Text(title, color = FridayBluePalette.CloudWhiteBlue, fontSize = 12.sp)
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (effectiveType != null && layoutState != null) {
@@ -106,7 +103,7 @@ fun WidgetContainer(
                                 Icon(
                                     imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                                     contentDescription = "Pin Widget",
-                                    tint = if (isPinned) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.5f),
+                                    tint = if (isPinned) FridayBluePalette.SkyBlue else FridayBluePalette.MutedBlue,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -120,18 +117,17 @@ fun WidgetContainer(
                                 },
                                 modifier = Modifier.size(24.dp)
                             ) {
-                                Icon(Icons.Default.OpenInNew, contentDescription = "Pop out window", tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.OpenInNew, contentDescription = "Pop out window", tint = FridayBluePalette.MutedBlue, modifier = Modifier.size(16.dp))
                             }
                         }
-                        IconButton(onClick = { /* Open Widget Settings */ }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                        IconButton(onClick = { }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = FridayBluePalette.MutedBlue, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             }
 
-            // The actual widget content (Health, Tasks, etc.)
-            Box(modifier = Modifier.fillMaxSize().padding(if (isHovered) 4.dp else 16.dp)) {
+            Box(modifier = Modifier.fillMaxSize().padding(if (isHovered) 6.dp else 18.dp)) {
                 content()
             }
         }

@@ -1,13 +1,6 @@
 package com.health.friday.proactive
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -15,8 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.health.friday.FridayApplication
-import com.health.friday.MainActivity
-import com.health.friday.R
+import com.health.friday.ui.liveupdate.FridayLiveUpdateManager
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
@@ -53,82 +45,29 @@ class DaytimeWaterWorker(
         }
 
         // Check notifications permission
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+        if (!FridayLiveUpdateManager.hasNotificationPermission(context)) {
             return Result.success()
         }
 
         val speechMessage = pacing.promptMessage
         val nudgeId = container.nudgePolicy.recordNudge(NUDGE_TYPE)
+        val appContext = context.applicationContext
 
-        sendWaterNotification(context, water, pacing.expectedTargetMl, nudgeId)
-
-        // Launch Proactive Voice Turn ("Speak-Then-Listen" overlay)
-        runCatching {
-            ProactiveVoiceActivity.launch(
-                context = context,
-                message = speechMessage,
-                nudgeType = NUDGE_TYPE,
-                nudgeId = nudgeId
-            )
-        }
-
-        return Result.success()
-    }
-
-    private fun sendWaterNotification(context: Context, water: Int, expectedTarget: Int, nudgeId: Long) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "friday_water_reminders"
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "FRIDAY Daytime Water Reminders",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            manager.createNotificationChannel(channel)
-        }
-
-        val text = if (water == 0) {
-            "You haven't logged any water today yet. Drink a glass of water to stay hydrated!"
-        } else {
-            "You're at ${water}ml of water today (target: ${expectedTarget}ml). Time for a quick drink!"
-        }
-
-        val intent = Intent(context, MainActivity::class.java)
-        val pi = PendingIntent.getActivity(
-            context, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        FridayLiveUpdateManager.postWaterLiveUpdate(
+            context = appContext,
+            currentMl = water,
+            targetMl = pacing.expectedTargetMl,
+            nudgeId = nudgeId,
+            customMessage = speechMessage,
+            speakText = speechMessage
         )
 
-        fun actionIntent(action: String, requestCode: Int): PendingIntent {
-            val i = Intent(context, NotificationActionReceiver::class.java).apply {
-                this.action = action
-                putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, NOTIFICATION_ID)
-                putExtra(NotificationActionReceiver.EXTRA_NUDGE_TYPE, NUDGE_TYPE)
-                putExtra(NotificationActionReceiver.EXTRA_NUDGE_ID, nudgeId)
-            }
-            return PendingIntent.getBroadcast(
-                context, requestCode, i,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-        }
-
-        val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Hydration Reminder 💧")
-            .setContentText(text)
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .addAction(0, "+250 ml Water", actionIntent(NotificationActionReceiver.ACTION_ADD_WATER_250, 1))
-            .addAction(0, "Dismiss", actionIntent(NotificationActionReceiver.ACTION_DISMISS, 2))
-
-        manager.notify(NOTIFICATION_ID, builder.build())
+        return Result.success()
     }
 
     companion object {
         const val UNIQUE_WORK_NAME = "friday_daytime_water_reminder"
         const val NUDGE_TYPE = NudgePolicy.WATER_REMINDER_TYPE
-        private const val NOTIFICATION_ID = 1002
 
         /** Enqueues an adaptive 5-minute follow-up check when water intake is low (< 700ml). */
         fun scheduleAdaptive5Min(context: Context) {

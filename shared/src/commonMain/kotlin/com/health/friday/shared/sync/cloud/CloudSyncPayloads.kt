@@ -8,6 +8,7 @@ object CloudSyncEntityTypes {
     const val TODO = "todo"
     const val GOAL = "goal"
     const val JOURNAL_ENTRY = "journal_entry"
+    const val REMINDER = "reminder"
     const val DAILY_SIGNALS = "daily_signals"
     const val HEALTH_RECORD = "health_record"
 }
@@ -58,6 +59,15 @@ data class JournalSyncPayload(
     val text: String,
     val feedback: String?,
     val createdAt: Long
+)
+
+@Serializable
+data class ReminderSyncPayload(
+    val syncId: String,
+    val title: String,
+    val timeMillis: Long,
+    val enabled: Boolean,
+    val repeatDaily: Boolean
 )
 
 @Serializable

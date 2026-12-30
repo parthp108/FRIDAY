@@ -7,27 +7,26 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // ─────────────────────────────────────────────────────────────
-//  FRIDAY SHAPE TOKENS
+//  FRIDAY SHAPE TOKENS (Smooth, non-edgy geometry)
 // ─────────────────────────────────────────────────────────────
 
 @Immutable
 data class FridayShapes(
-    /** 4dp — tags, badges, tiny chips */
+    /** 8dp — tags, compact chips */
     val radiusXs: Dp,
-    /** 8dp — small buttons, tooltips */
+    /** 14dp — small controls, tooltips */
     val radiusSm: Dp,
-    /** 12dp — input fields, small cards */
+    /** 18dp — input fields, nested cards */
     val radiusMd: Dp,
-    /** 16dp — standard GlassCard, widget containers */
+    /** 24dp — standard GlassCard, widget containers */
     val radiusLg: Dp,
-    /** 20dp — large modals, expanded panels */
+    /** 28dp — large modals, expanded panels */
     val radiusXl: Dp,
-    /** 28dp — the orb window, pill buttons */
+    /** 50dp — pill buttons, badges, floating orb */
     val radiusPill: Dp,
-    /** 50% — perfect circle (use with equal width/height) */
+    /** 999dp — perfect circle */
     val radiusCircle: Dp,
 
-    // Pre-built shapes from the radii above
     val shapeXs: RoundedCornerShape,
     val shapeSm: RoundedCornerShape,
     val shapeMd: RoundedCornerShape,
@@ -36,63 +35,43 @@ data class FridayShapes(
     val shapePill: RoundedCornerShape,
 )
 
-// ─────────────────────────────────────────────────────────────
-//  SPACING TOKENS
-//  Used for padding, gap, margin. All multiples of 4dp.
-// ─────────────────────────────────────────────────────────────
-
 @Immutable
 data class FridaySpacing(
-    val xs:   Dp,   //  4dp
-    val sm:   Dp,   //  8dp
-    val md:   Dp,   // 12dp
-    val lg:   Dp,   // 16dp
-    val xl:   Dp,   // 24dp
-    val xxl:  Dp,   // 32dp
-    val xxxl: Dp,   // 48dp
-    val huge: Dp,   // 64dp
+    val xs:   Dp,
+    val sm:   Dp,
+    val md:   Dp,
+    val lg:   Dp,
+    val xl:   Dp,
+    val xxl:  Dp,
+    val xxxl: Dp,
+    val huge: Dp,
 )
-
-// ─────────────────────────────────────────────────────────────
-//  GLOW / BLUR TOKENS
-//  Sizes for shadow / glow effects.
-// ─────────────────────────────────────────────────────────────
 
 @Immutable
 data class FridayGlow(
-    /** 1dp — hairline border glow, barely visible */
     val hairline: Dp,
-    /** 2dp — standard ReactiveGlowingBorder width */
     val border: Dp,
-    /** 4dp — hover state glow halo */
     val halo: Dp,
-    /** 8dp — focused element glow */
     val focus: Dp,
-    /** 16dp — active orb inner glow */
     val orb: Dp,
-    /** 32dp — ambient background glow radius */
     val ambient: Dp,
 )
 
-// ─────────────────────────────────────────────────────────────
-//  DEFAULT VALUES
-// ─────────────────────────────────────────────────────────────
-
 val FridayDefaultShapes = FridayShapes(
-    radiusXs     = 4.dp,
-    radiusSm     = 8.dp,
-    radiusMd     = 12.dp,
-    radiusLg     = 16.dp,
-    radiusXl     = 20.dp,
-    radiusPill   = 28.dp,
+    radiusXs     = 8.dp,
+    radiusSm     = 14.dp,
+    radiusMd     = 18.dp,
+    radiusLg     = 24.dp,
+    radiusXl     = 28.dp,
+    radiusPill   = 50.dp,
     radiusCircle = 999.dp,
 
-    shapeXs      = RoundedCornerShape(4.dp),
-    shapeSm      = RoundedCornerShape(8.dp),
-    shapeMd      = RoundedCornerShape(12.dp),
-    shapeLg      = RoundedCornerShape(16.dp),
-    shapeXl      = RoundedCornerShape(20.dp),
-    shapePill    = RoundedCornerShape(28.dp),
+    shapeXs      = RoundedCornerShape(8.dp),
+    shapeSm      = RoundedCornerShape(14.dp),
+    shapeMd      = RoundedCornerShape(18.dp),
+    shapeLg      = RoundedCornerShape(24.dp),
+    shapeXl      = RoundedCornerShape(28.dp),
+    shapePill    = RoundedCornerShape(50),
 )
 
 val FridayDefaultSpacing = FridaySpacing(

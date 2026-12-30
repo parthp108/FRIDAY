@@ -48,21 +48,23 @@ class AndroidCloudSyncWriter(
         require(entityType.isNotBlank())
         require(entityId.isNotBlank())
 
-        return database.withTransaction {
+        val result = database.withTransaction {
             val timestamp = clock.nextInTransaction()
             val encodedHlc = timestamp.encode()
-            val result = mutation(encodedHlc)
+            val mutationResult = mutation(encodedHlc)
             val operation = SyncOperation.newUpsert(
                 deviceId = deviceId,
                 entityType = entityType,
                 entityId = entityId,
                 hlc = encodedHlc,
                 createdAtMs = timestamp.wallMs,
-                payload = result.payload
+                payload = mutationResult.payload
             )
             insertOperation(operation)
-            result.value
+            mutationResult.value
         }
+        onOperationEnqueued?.invoke()
+        return result
     }
 
     /**
@@ -74,7 +76,8 @@ class AndroidCloudSyncWriter(
         mutations: List<CloudSyncBatchMutation>,
         afterBatch: suspend () -> Unit = {}
     ) {
-        database.withTransaction {
+        val enqueuedAny = database.withTransaction {
+            var wrote = false
             mutations.forEach { item ->
                 require(item.entityType.isNotBlank())
                 require(item.entityId.isNotBlank())
@@ -104,8 +107,13 @@ class AndroidCloudSyncWriter(
                     }
                 }
                 insertOperation(operation)
+                wrote = true
             }
             afterBatch()
+            wrote
+        }
+        if (enqueuedAny) {
+            onOperationEnqueued?.invoke()
         }
     }
 
@@ -121,9 +129,9 @@ class AndroidCloudSyncWriter(
         require(entityType.isNotBlank())
         require(entityId.isNotBlank())
 
-        return database.withTransaction {
+        val result = database.withTransaction {
             val timestamp = clock.nextInTransaction()
-            val result = deleteLocal()
+            val deleteResult = deleteLocal()
             val operation = SyncOperation.newDelete(
                 deviceId = deviceId,
                 entityType = entityType,
@@ -132,8 +140,10 @@ class AndroidCloudSyncWriter(
                 createdAtMs = timestamp.wallMs
             )
             insertOperation(operation)
-            result
+            deleteResult
         }
+        onOperationEnqueued?.invoke()
+        return result
     }
 
     private suspend fun insertOperation(operation: SyncOperation) {
@@ -156,6 +166,5 @@ class AndroidCloudSyncWriter(
         check(inserted != -1L) {
             "Cloud sync operation ID collision: ${operation.operationId}"
         }
-        onOperationEnqueued?.invoke()
     }
 }

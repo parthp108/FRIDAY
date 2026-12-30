@@ -48,9 +48,8 @@ class ContextEngine {
             else -> WidgetIntelligenceState(WidgetMode.EXPANDED, PriorityLevel.STANDARD)
         }
 
-        // 3. Mini Assistant & Telemetry Sparkline
+        // 3. Mini Assistant & Nutrition
         layoutMap[WidgetType.MINI_ASSISTANT] = WidgetIntelligenceState(WidgetMode.EXPANDED, PriorityLevel.STANDARD)
-        layoutMap[WidgetType.TELEMETRY_SPARKLINE] = WidgetIntelligenceState(WidgetMode.EXPANDED, PriorityLevel.BACKGROUND)
         layoutMap[WidgetType.NUTRITION_LOG] = WidgetIntelligenceState(WidgetMode.EXPANDED, PriorityLevel.STANDARD)
 
         layoutMap

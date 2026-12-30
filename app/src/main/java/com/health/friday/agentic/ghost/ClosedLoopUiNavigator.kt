@@ -1,21 +1,18 @@
 package com.health.friday.agentic.ghost
 
 import android.util.Log
-import com.health.friday.inference.NpuInferenceEngine
+import com.health.friday.ai.AiClient
+import com.health.friday.ai.AiContext
+import com.health.friday.ai.AiMessage
 import com.health.friday.os.bridge.FridayAccessibilityService
 import com.health.friday.vision.grounding.HybridScreenGrounder
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
-import kotlin.coroutines.resume
 
 class ClosedLoopUiNavigator(
     private val accessibilityService: FridayAccessibilityService,
     private val screenGrounder: HybridScreenGrounder,
-    private val npuEngine: NpuInferenceEngine,
+    private val aiClient: AiClient,
     private val ghostFinger: GhostFingerExecutor = GhostFingerExecutor(accessibilityService)
 ) {
     companion object {
@@ -110,7 +107,7 @@ class ClosedLoopUiNavigator(
         userGoal: String,
         screenTable: String,
         actionHistory: List<String>
-    ): GuiActionCommand = suspendCancellableCoroutine { cont ->
+    ): GuiActionCommand {
         val prompt = """
             You are FRIDAY's Ghost Finger UI Navigator.
             GOAL: $userGoal
@@ -128,26 +125,16 @@ class ClosedLoopUiNavigator(
             "text": string to type (or null).
         """.trimIndent()
 
-        CoroutineScope(Dispatchers.IO).launch {
-            npuEngine.generateFastResponse(
-                userPrompt = prompt,
-                screenBitmap = null,
-                onToken = {},
-                onComplete = { rawJson, _, _ ->
-                    if (cont.isActive) {
-                        cont.resume(parseActionJson(rawJson))
-                    }
-                },
-                onError = { err ->
-                    if (cont.isActive) {
-                        cont.resume(
-                            GuiActionCommand(
-                                thought = "NPU error: $err",
-                                action = GuiActionType.ABORT_ERROR
-                            )
-                        )
-                    }
-                }
+        return runCatching {
+            val response = aiClient.sendMessage(
+                messages = listOf(AiMessage(role = "user", content = prompt)),
+                context = AiContext(section = "ghost_finger_navigator")
+            )
+            parseActionJson(response.message)
+        }.getOrElse { err ->
+            GuiActionCommand(
+                thought = "LLM error: ${err.message}",
+                action = GuiActionType.ABORT_ERROR
             )
         }
     }

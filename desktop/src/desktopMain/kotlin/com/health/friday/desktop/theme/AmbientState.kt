@@ -4,23 +4,23 @@ import androidx.compose.ui.graphics.Color
 
 enum class AmbientState(val primaryHue: Color, val secondaryHue: Color, val pulseSpeedMs: Int) {
     IDLE(
-        primaryHue = Color(0xFF0F172A), // Very Dark Blue
-        secondaryHue = Color(0xFF000000), // Pure Black
+        primaryHue = Color(0xFF091632),
+        secondaryHue = Color(0xFF1D3A75),
         pulseSpeedMs = 8000
     ),
     THINKING(
-        primaryHue = Color(0xFF004D40), // Deep Teal
-        secondaryHue = Color(0xFF00E5FF), // Cyber Cyan Edge
+        primaryHue = Color(0xFF0F2147),
+        secondaryHue = Color(0xFF3B82F6),
         pulseSpeedMs = 3000
     ),
     FOCUS(
-        primaryHue = Color(0xFF1A237E), // Deep Indigo
-        secondaryHue = Color(0xFF5C6BC0), // Soft Blue
+        primaryHue = Color(0xFF091632),
+        secondaryHue = Color(0xFF2563EB),
         pulseSpeedMs = 12000
     ),
     ALERT(
-        primaryHue = Color(0xFF3E2723), // Dark Amber/Brown
-        secondaryHue = Color(0xFFFF8F00), // Urgent Orange
-        pulseSpeedMs = 1500
+        primaryHue = Color(0xFF152C5C),
+        secondaryHue = Color(0xFF93C5FD),
+        pulseSpeedMs = 1800
     )
 }

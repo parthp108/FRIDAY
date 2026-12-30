@@ -1,6 +1,7 @@
 package com.health.friday.desktop.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -8,21 +9,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.health.friday.desktop.theme.FridayBluePalette
 
 enum class DesktopNavTab(val title: String, val icon: ImageVector) {
     HOME("Home Dashboard", Icons.Default.Home),
     LOOM("Loom Day Builder", Icons.Default.Timeline),
-    HEALTH("Health & Telemetry", Icons.Default.Favorite),
+    HEALTH("Health & Vitals", Icons.Default.Favorite),
     NUTRITION("Nutrition & Meals", Icons.Default.Restaurant),
     TASKS("Tasks & Checklist", Icons.Default.CheckCircle),
     JOURNAL("Journal & Reflection", Icons.Default.MenuBook),
@@ -34,14 +37,14 @@ enum class DesktopNavTab(val title: String, val icon: ImageVector) {
 @Composable
 fun DesktopSidebar(
     selectedTab: DesktopNavTab,
-    isPhoneConnected: Boolean = false,
     onTabSelected: (DesktopNavTab) -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(230.dp)
+            .width(236.dp)
             .fillMaxHeight()
-            .background(Color(0xFF131B2B))
+            .background(FridayBluePalette.BgElevated1)
+            .border(1.dp, FridayBluePalette.EdgeDim)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -49,33 +52,39 @@ fun DesktopSidebar(
             // Header Logo
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 20.dp)
+                modifier = Modifier.padding(bottom = 24.dp, start = 4.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .background(Color(0xFF00E5FF), CircleShape),
+                        .size(40.dp)
+                        .background(
+                            brush = Brush.linearGradient(
+                                colors = listOf(FridayBluePalette.SkyBlue, FridayBluePalette.RoyalBlue)
+                            ),
+                            shape = CircleShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Computer,
                         contentDescription = "FRIDAY",
-                        tint = Color(0xFF00363D),
-                        modifier = Modifier.size(22.dp)
+                        tint = FridayBluePalette.PureWhite,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "F.R.I.D.A.Y.",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                        text = "FRIDAY",
+                        color = FridayBluePalette.PureWhite,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        letterSpacing = 0.5.sp
                     )
                     Text(
-                        text = "System Control Center",
-                        color = Color(0xFF00E5FF),
-                        fontSize = 10.sp
+                        text = "Personal OS",
+                        color = FridayBluePalette.IceBlue,
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -83,30 +92,32 @@ fun DesktopSidebar(
             // Nav Tabs
             DesktopNavTab.entries.forEach { tab ->
                 val isSelected = tab == selectedTab
+                val pillShape = RoundedCornerShape(16.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 3.dp)
+                        .clip(pillShape)
                         .background(
-                            color = if (isSelected) Color(0xFF00E5FF) else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp)
+                            color = if (isSelected) FridayBluePalette.RoyalBlue else Color.Transparent,
+                            shape = pillShape
                         )
                         .clickable { onTabSelected(tab) }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.title,
-                        tint = if (isSelected) Color(0xFF00363D) else Color(0xFF94A3B8),
+                        tint = if (isSelected) FridayBluePalette.PureWhite else FridayBluePalette.MutedBlue,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = tab.title,
-                        color = if (isSelected) Color(0xFF00363D) else Color(0xFFE2E8F0),
+                        color = if (isSelected) FridayBluePalette.PureWhite else FridayBluePalette.CloudWhiteBlue,
                         fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                     )
                 }
             }

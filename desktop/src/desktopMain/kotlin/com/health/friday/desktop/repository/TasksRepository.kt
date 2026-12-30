@@ -22,6 +22,9 @@ class TasksRepository(private val onReadOnly: (String) -> Unit) {
 
     private val _reminders = MutableStateFlow<List<FridayReminderDto>>(emptyList())
     val reminders: StateFlow<List<FridayReminderDto>> = _reminders
+    private var phoneReminders: List<FridayReminderDto> = emptyList()
+    private var cloudReminders: List<FridayReminderDto> = emptyList()
+    private var deletedCloudReminderIds: Set<String> = emptySet()
 
     @Synchronized
     fun setTasks(fetched: List<FridayTaskDto>) {
@@ -37,7 +40,7 @@ class TasksRepository(private val onReadOnly: (String) -> Unit) {
     }
 
     private fun publishTasks() {
-        // Do not let a stale USB snapshot reinsert a task with a Drive tombstone.
+        // Do not let a stale snapshot reinsert a task with a Drive tombstone.
         _tasks.value = (phoneTasks + cloudTasks)
             .filterNot { it.id in deletedCloudTaskIds }
             .associateBy { it.id }.values.toList()
@@ -46,7 +49,26 @@ class TasksRepository(private val onReadOnly: (String) -> Unit) {
     fun setCloudGoals(fetched: List<GoalSyncPayload>) { _goals.value = fetched }
     fun setCloudJournalEntries(fetched: List<JournalSyncPayload>) { _journalEntries.value = fetched }
 
-    fun setReminders(fetched: List<FridayReminderDto>) { _reminders.value = fetched }
+    @Synchronized
+    fun setReminders(fetched: List<FridayReminderDto>) {
+        phoneReminders = fetched
+        publishReminders()
+    }
+
+    @Synchronized
+    fun setCloudReminders(fetched: List<FridayReminderDto>, deletedIds: Set<String> = emptySet()) {
+        cloudReminders = fetched
+        deletedCloudReminderIds = deletedIds
+        publishReminders()
+    }
+
+    private fun publishReminders() {
+        _reminders.value = (phoneReminders + cloudReminders)
+            .filterNot { it.id in deletedCloudReminderIds }
+            .associateBy { it.id }
+            .values
+            .sortedBy { it.timeMillis }
+    }
 
     @Suppress("UNUSED_PARAMETER")
     fun addTask(title: String) = onReadOnly("Adding a task")

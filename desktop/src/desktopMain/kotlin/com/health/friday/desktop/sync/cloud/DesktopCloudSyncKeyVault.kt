@@ -77,10 +77,14 @@ class DesktopCloudSyncKeyVault internal constructor(
         }
     }
 
-    fun hasKey(): Boolean {
+    fun hasKey(): Boolean = runCatching {
         val key = load() ?: return false
         key.destroy()
-        return true
+        true
+    }.getOrDefault(false)
+
+    fun deleteKey() {
+        store.delete()
     }
 
     companion object {

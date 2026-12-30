@@ -10,19 +10,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
+import com.health.friday.ui.theme.FridayBlue
+import com.health.friday.ui.theme.FridayIce
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridaySky
 
 // The core states of FRIDAY's consciousness
 enum class OrbState {
     IDLE, LISTENING, THINKING, SPEAKING
 }
-
-val FridayCyanColor = Color(0xFF00E5FF)
-val FridayOrangeColor = Color(0xFFF59E0B)
-val FridayRedColor = Color(0xFFEF4444)
 
 @Composable
 fun FridayOrb(
@@ -32,37 +33,44 @@ fun FridayOrb(
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "friday_orb_transition")
 
-    // Slow, smooth rotation for outer tech ring
     val rotationCw by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(14000, easing = LinearEasing),
+            animation = tween(16000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "rotation_cw"
     )
 
-    // Counter-clockwise rotation for inner ring
     val rotationCcw by infiniteTransition.animateFloat(
         initialValue = 360f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(9000, easing = LinearEasing),
+            animation = tween(11000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "rotation_ccw"
     )
 
-    // Smooth breathing alpha
     val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.9f,
+        initialValue = 0.45f,
+        targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
+            animation = tween(1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse_alpha"
+    )
+
+    val breathScale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breath_scale"
     )
 
     val audioReactiveLevel by animateFloatAsState(
@@ -71,105 +79,112 @@ fun FridayOrb(
         label = "audio_level_reactive"
     )
 
-    val activeAccentColor = when (state) {
-        OrbState.LISTENING -> FridayRedColor
-        OrbState.THINKING -> FridayOrangeColor
-        OrbState.SPEAKING -> FridayCyanColor
-        OrbState.IDLE -> FridayCyanColor
+    val primaryGlow = when (state) {
+        OrbState.LISTENING -> FridaySky
+        OrbState.THINKING -> FridayIce
+        OrbState.SPEAKING -> FridayPureWhite
+        OrbState.IDLE -> FridayBlue
     }
+
+    val secondaryGlow = when (state) {
+        OrbState.LISTENING -> FridayRoyalBlue
+        OrbState.THINKING -> FridayRoyalBlue
+        OrbState.SPEAKING -> FridaySky
+        OrbState.IDLE -> FridayRoyalBlue
+    }
+
+    val pureWhiteColor = FridayPureWhite
 
     Canvas(modifier = modifier.size(120.dp)) {
         val centerOffset = Offset(size.width / 2f, size.height / 2f)
-        val maxRadius = size.minDimension / 2f * 0.85f
+        val maxRadius = size.minDimension / 2f * 0.88f
 
-        // 1. Core Glowing Aura
-        val coreRadius = maxRadius * (if (state == OrbState.LISTENING) 0.55f + audioReactiveLevel * 0.45f else 0.5f)
+        // 1. Soft atmospheric radial aura
+        val auraRadius = maxRadius * (if (state == OrbState.LISTENING) 0.78f + audioReactiveLevel * 0.28f else 0.82f * breathScale)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    activeAccentColor.copy(alpha = pulseAlpha * 0.45f),
+                    primaryGlow.copy(alpha = pulseAlpha * 0.36f),
+                    secondaryGlow.copy(alpha = 0.16f),
                     Color.Transparent
+                ),
+                center = centerOffset,
+                radius = auraRadius
+            ),
+            radius = auraRadius,
+            center = centerOffset
+        )
+
+        // 2. Smooth outer halo ring
+        drawCircle(
+            color = secondaryGlow.copy(alpha = 0.32f),
+            radius = maxRadius * breathScale,
+            center = centerOffset,
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+
+        // 3. Fluid flowing wave arcs (rounded caps, no harsh dashes or crosshairs)
+        val speedMultiplier = when (state) {
+            OrbState.THINKING -> 2.2f
+            OrbState.SPEAKING -> 1.6f
+            OrbState.LISTENING -> 1.4f
+            else -> 1f
+        }
+
+        rotate(degrees = rotationCw * speedMultiplier, pivot = centerOffset) {
+            val arcRadius = maxRadius * 0.78f
+            val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+            val arcTopLeft = Offset(centerOffset.x - arcRadius, centerOffset.y - arcRadius)
+
+            drawArc(
+                brush = Brush.sweepGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        primaryGlow.copy(alpha = 0.85f),
+                        pureWhiteColor.copy(alpha = 0.9f),
+                        Color.Transparent
+                    ),
+                    center = centerOffset
+                ),
+                startAngle = 0f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        rotate(degrees = rotationCcw * speedMultiplier, pivot = centerOffset) {
+            val innerArcRadius = maxRadius * 0.56f
+            val arcSize = Size(innerArcRadius * 2f, innerArcRadius * 2f)
+            val arcTopLeft = Offset(centerOffset.x - innerArcRadius, centerOffset.y - innerArcRadius)
+
+            drawArc(
+                color = secondaryGlow.copy(alpha = 0.7f),
+                startAngle = 180f,
+                sweepAngle = 120f,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // 4. Luminous liquid core
+        val coreRadius = maxRadius * (0.28f + audioReactiveLevel * 0.14f) * breathScale
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    pureWhiteColor.copy(alpha = 0.95f),
+                    primaryGlow.copy(alpha = 0.8f),
+                    secondaryGlow.copy(alpha = 0.15f)
                 ),
                 center = centerOffset,
                 radius = coreRadius
             ),
             radius = coreRadius,
             center = centerOffset
-        )
-
-        // 2. Minimalist Outer Ring (Dashed, Sleek)
-        rotate(degrees = rotationCcw, pivot = centerOffset) {
-            drawCircle(
-                color = FridayCyanColor.copy(alpha = 0.5f),
-                radius = maxRadius,
-                center = centerOffset,
-                style = Stroke(
-                    width = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(
-                        intervals = floatArrayOf(25f, 15f),
-                        phase = 0f
-                    )
-                )
-            )
-        }
-
-        // 3. Rotating Inner Arc Segment
-        val speedMultiplier = when (state) {
-            OrbState.THINKING -> 2.5f
-            OrbState.SPEAKING -> 1.8f
-            else -> 1f
-        }
-        rotate(degrees = rotationCw * speedMultiplier, pivot = centerOffset) {
-            val arcSize = Size(maxRadius * 1.45f, maxRadius * 1.45f)
-            val arcTopLeft = Offset(centerOffset.x - arcSize.width / 2f, centerOffset.y - arcSize.height / 2f)
-
-            drawArc(
-                color = activeAccentColor,
-                startAngle = 0f,
-                sweepAngle = 100f,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = 2.5.dp.toPx())
-            )
-        }
-
-        // 4. Center Precision Reticle
-        val reticleRadius = maxRadius * 0.32f
-        drawCircle(
-            color = activeAccentColor.copy(alpha = pulseAlpha),
-            radius = reticleRadius,
-            center = centerOffset,
-            style = Stroke(width = 1.5.dp.toPx())
-        )
-
-        // Precision Crosshair Ticks
-        val lineLen = 6.dp.toPx()
-        val lineOffset = reticleRadius + 4.dp.toPx()
-
-        drawLine(
-            color = activeAccentColor,
-            start = Offset(centerOffset.x, centerOffset.y - lineOffset),
-            end = Offset(centerOffset.x, centerOffset.y - lineOffset - lineLen),
-            strokeWidth = 1.5.dp.toPx()
-        )
-        drawLine(
-            color = activeAccentColor,
-            start = Offset(centerOffset.x, centerOffset.y + lineOffset),
-            end = Offset(centerOffset.x, centerOffset.y + lineOffset + lineLen),
-            strokeWidth = 1.5.dp.toPx()
-        )
-        drawLine(
-            color = activeAccentColor,
-            start = Offset(centerOffset.x - lineOffset, centerOffset.y),
-            end = Offset(centerOffset.x - lineOffset - lineLen, centerOffset.y),
-            strokeWidth = 1.5.dp.toPx()
-        )
-        drawLine(
-            color = activeAccentColor,
-            start = Offset(centerOffset.x + lineOffset, centerOffset.y),
-            end = Offset(centerOffset.x + lineOffset + lineLen, centerOffset.y),
-            strokeWidth = 1.5.dp.toPx()
         )
     }
 }

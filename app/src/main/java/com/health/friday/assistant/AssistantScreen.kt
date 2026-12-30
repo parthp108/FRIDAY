@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +34,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,9 +69,9 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -71,9 +81,23 @@ import com.health.friday.ai.AiMessage
 import com.health.friday.ai.AiOrchestrator
 import com.health.friday.ui.components.FridayOrb
 import com.health.friday.ui.components.OrbState
-import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.components.fridayGlassBackdrop
+import com.health.friday.ui.theme.FridayBorder
+import com.health.friday.ui.theme.FridayBorderBright
+import com.health.friday.ui.theme.FridayCard
+import com.health.friday.ui.theme.FridayCardLight
 import com.health.friday.ui.theme.FridayCyan
+import com.health.friday.ui.theme.FridayDeepNavy
+import com.health.friday.ui.theme.FridayFrost
+import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayIce
 import com.health.friday.ui.theme.FridayMuted
+import com.health.friday.ui.theme.FridayOrange
+import com.health.friday.ui.theme.FridayPlaceholder
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRed
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridaySky
 import com.health.friday.ui.theme.FridayText
 import com.health.friday.vision.VisionScreen
 import com.health.friday.voice.FridaySpeechRecognizer
@@ -260,14 +284,14 @@ fun AssistantScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .background(FridayBackground)
+                .fridayGlassBackdrop()
                 .navigationBarsPadding()
         ) {
             // Header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 12.dp)
+                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -276,40 +300,45 @@ fun AssistantScreen(
                     FridayOrb(
                         state = orbState,
                         audioLevel = rmsDb,
-                        modifier = Modifier.size(46.dp)
+                        modifier = Modifier.size(48.dp)
                     )
 
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "F.R.I.D.A.Y.",
+                            text = "FRIDAY",
                             color = FridayText,
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.5.sp
+                            fontWeight = FontWeight.Bold
                         )
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
                                     .background(FridayCyan)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "ONLINE // AI ASSISTANT",
+                                text = "Online • AI Assistant",
                                 color = FridayCyan,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
 
                     TextButton(onClick = { showPowerKeySetupDialog = true }) {
-                        Text(text = "⚙ Setup", color = FridayCyan)
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Setup",
+                            tint = FridayCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Setup", color = FridayCyan)
                     }
 
                     TextButton(onClick = onOpenHistory) {
@@ -317,11 +346,11 @@ fun AssistantScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Your Autonomous Health & Telemetry OS",
+                    text = "Your personal assistant across health, tasks, and notes",
                     color = FridayMuted,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
 
@@ -343,7 +372,7 @@ fun AssistantScreen(
                     item {
                         Text(
                             text = "Listening: $partialResults...",
-                            color = Color(0xFF697483),
+                            color = FridayMuted,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(start = 16.dp)
                         )
@@ -352,17 +381,25 @@ fun AssistantScreen(
             }
 
             // Message input & Controls
-            Column(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0B0F15))
-                    .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = FridayCard,
+                border = BorderStroke(1.dp, FridayBorder),
+                shadowElevation = 8.dp
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    // Live Voice Chat Button (Gemini Live mode)
+                    // Live Voice Chat Button
                     Button(
                         onClick = {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -371,18 +408,22 @@ fun AssistantScreen(
                                 permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         },
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = FridayCyan,
-                            contentColor = Color.Black
+                            containerColor = FridayRoyalBlue,
+                            contentColor = FridayPureWhite
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         modifier = Modifier.height(52.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("🎙", fontSize = 16.sp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Live", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Live", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         }
                     }
 
@@ -393,10 +434,17 @@ fun AssistantScreen(
                         onClick = { showVision = true },
                         shape = CircleShape,
                         contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF141922)),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = FridayCardLight,
+                            contentColor = FridayCyan
+                        ),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Text(text = "👁", fontSize = 20.sp)
+                        Icon(
+                            imageVector = Icons.Rounded.Visibility,
+                            contentDescription = "Vision",
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -405,21 +453,21 @@ fun AssistantScreen(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text(text = "Ask FRIDAY...", color = Color(0xFF697483)) },
+                        placeholder = { Text(text = "Ask FRIDAY...", color = FridayPlaceholder) },
                         enabled = !isThinking && !isListening,
                         maxLines = 5,
                         shape = RoundedCornerShape(24.dp),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF141922),
-                            unfocusedContainerColor = Color(0xFF141922),
-                            disabledContainerColor = Color(0xFF141922),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            disabledTextColor = Color(0xFF697483),
+                            focusedContainerColor = FridayCardLight,
+                            unfocusedContainerColor = FridayCardLight,
+                            disabledContainerColor = FridayCardLight,
+                            focusedTextColor = FridayText,
+                            unfocusedTextColor = FridayText,
+                            disabledTextColor = FridayMuted,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                             disabledIndicatorColor = Color.Transparent,
-                            cursorColor = Color(0xFF5CC8FF)
+                            cursorColor = FridayCyan
                         )
                     )
 
@@ -471,19 +519,30 @@ fun AssistantScreen(
                         enabled = input.isNotBlank() && !isThinking && !isListening,
                         shape = CircleShape,
                         contentPadding = PaddingValues(0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = FridayRoyalBlue,
+                            contentColor = FridayPureWhite,
+                            disabledContainerColor = FridayCardLight,
+                            disabledContentColor = FridayMuted
+                        ),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Text(text = "↑", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Send",
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(7.dp))
                 Text(
                     text = "FRIDAY can make mistakes. Verify important information.",
-                    color = Color(0xFF4F5966),
+                    color = FridayMuted,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
+                }
             }
         }
     }
@@ -500,44 +559,51 @@ fun AssistantScreen(
 
         AlertDialog(
             onDismissRequest = { showPowerKeySetupDialog = false },
+            shape = RoundedCornerShape(26.dp),
             title = {
                 Text("Power Button Assistant Setup", color = FridayText, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "To trigger Live FRIDAY when long-pressing your Power Button, complete these 2 steps:",
+                        text = "To trigger Live FRIDAY when long-pressing your Power Button, complete these steps:",
                         color = FridayText,
                         style = MaterialTheme.typography.bodyMedium
                     )
 
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141922))) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = FridayCardLight)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (isRoleHeld) "✓ Default Assistant: Active" else "⚠️ Default Assistant: Not Set",
-                                color = if (isRoleHeld) FridayCyan else Color(0xFFFFB74D),
+                                text = if (isRoleHeld) "✓ Default Assistant: Active" else "Default Assistant: Not Set",
+                                color = if (isRoleHeld) FridayGreen else FridayOrange,
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
                                 text = "Step 1: Set FRIDAY as your Default Digital Assistant in Android settings.",
-                                color = Color(0xFF9BDEFF),
+                                color = FridayText,
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
 
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141922))) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = FridayCardLight)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "OxygenOS Troubleshooting Checklist:",
+                                text = "Device Checklist:",
                                 color = FridayCyan,
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "• Step 1: Set FRIDAY as Default Assistant\n• Step 2: Set FRIDAY Battery to 'Unrestricted' (prevents OxygenOS from killing background binding)\n• Step 3: Ensure Microphone permission is set to 'Allow'\n• Step 4: Open Power Button Gesture → select 'Voice Assistant'",
-                                color = Color(0xFF9BDEFF),
+                                text = "• Step 1: Set FRIDAY as Default Assistant\n• Step 2: Set FRIDAY Battery to 'Unrestricted'\n• Step 3: Allow Microphone permission\n• Step 4: Set Power Button Gesture to 'Voice Assistant'",
+                                color = FridayText,
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -545,17 +611,20 @@ fun AssistantScreen(
                 }
             },
             confirmButton = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { launchVoiceInputSettings(context) },
-                        colors = ButtonDefaults.buttonColors(containerColor = FridayCyan, contentColor = Color.Black),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = FridayRoyalBlue, contentColor = FridayPureWhite),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("1. Set Default Assistant", fontWeight = FontWeight.Bold)
+                        Text("1. Set Default Assistant", fontWeight = FontWeight.SemiBold)
                     }
 
                     OutlinedButton(
                         onClick = { launchBatterySettings(context) },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, FridayBorderBright),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("2. Battery → Unrestricted", color = FridayCyan)
@@ -563,6 +632,8 @@ fun AssistantScreen(
 
                     OutlinedButton(
                         onClick = { launchAppPermissionSettings(context) },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, FridayBorderBright),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("3. App Permissions → Microphone", color = FridayCyan)
@@ -570,6 +641,8 @@ fun AssistantScreen(
 
                     OutlinedButton(
                         onClick = { launchPowerButtonGestureSettings(context) },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, FridayBorderBright),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("4. Open Gesture Settings", color = FridayCyan)
@@ -581,7 +654,7 @@ fun AssistantScreen(
                     Text("Close", color = FridayMuted)
                 }
             },
-            containerColor = Color(0xFF0F141C)
+            containerColor = FridayCard
         )
     }
 }
@@ -610,7 +683,6 @@ private fun LiveVoiceChatScreen(
     var wasSpeaking by remember { mutableStateOf(false) }
     var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Auto-close if inactive for 30 seconds
     LaunchedEffect(isListening, isSpeaking, isThinking, partialResults) {
         lastInteractionTime = System.currentTimeMillis()
         while (true) {
@@ -713,7 +785,15 @@ private fun LiveVoiceChatScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF090D14))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        FridayDeepNavy,
+                        Color(0xFF102A63),
+                        FridayDeepNavy
+                    )
+                )
+            )
             .navigationBarsPadding()
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -730,25 +810,33 @@ private fun LiveVoiceChatScreen(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (isMuted) Color(0xFFFF5C6C) else FridayCyan)
+                        .background(if (isMuted) FridayIce else FridaySky)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isMuted) "LIVE CHAT PAUSED" else "F.R.I.D.A.Y. LIVE",
-                    color = FridayCyan,
+                    text = if (isMuted) "Live chat paused" else "FRIDAY Live",
+                    color = FridayPureWhite,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
             Button(
                 onClick = onClose,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B2330)),
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF1A3A7A),
+                    contentColor = FridayPureWhite
+                ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text("End Chat ✕", color = Color.White, fontSize = 13.sp)
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("End Chat", fontSize = 13.sp)
             }
         }
 
@@ -760,7 +848,7 @@ private fun LiveVoiceChatScreen(
             FridayOrb(
                 state = orbState,
                 audioLevel = rmsDb,
-                modifier = Modifier.size(180.dp)
+                modifier = Modifier.size(188.dp)
             )
 
             val statusText = when {
@@ -774,7 +862,7 @@ private fun LiveVoiceChatScreen(
 
             Text(
                 text = statusText,
-                color = FridayCyan,
+                color = FridaySky,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -787,9 +875,9 @@ private fun LiveVoiceChatScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 80.dp, max = 160.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF121822),
-            border = BorderStroke(1.dp, FridayCyan.copy(alpha = 0.25f))
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF132D63),
+            border = BorderStroke(1.dp, FridaySky.copy(alpha = 0.28f))
         ) {
             Column(
                 modifier = Modifier
@@ -801,20 +889,20 @@ private fun LiveVoiceChatScreen(
                 if (currentUserText.isNotBlank()) {
                     Text(
                         text = "You: $currentUserText",
-                        color = Color(0xFF9BDEFF),
+                        color = FridayIce,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
                 if (currentAiResponse.isNotBlank()) {
                     Text(
                         text = "FRIDAY: $currentAiResponse",
-                        color = FridayText,
+                        color = FridayPureWhite,
                         style = MaterialTheme.typography.bodyLarge
                     )
                 } else if (currentUserText.isBlank() && !isListening) {
                     Text(
                         text = "Speak naturally with FRIDAY in real time.",
-                        color = Color(0xFF697483),
+                        color = FridayFrost.copy(alpha = 0.78f),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -842,11 +930,16 @@ private fun LiveVoiceChatScreen(
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isMuted) Color(0xFFFF5C6C) else Color(0xFF1B2330)
+                    containerColor = if (isMuted) FridayCardLight else FridayRoyalBlue,
+                    contentColor = FridayPureWhite
                 ),
                 modifier = Modifier.size(64.dp)
             ) {
-                Text(if (isMuted) "🔇" else "🎙", fontSize = 24.sp)
+                Icon(
+                    imageVector = if (isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                    modifier = Modifier.size(26.dp)
+                )
             }
 
             // Stop Speaking Button
@@ -859,10 +952,19 @@ private fun LiveVoiceChatScreen(
                 },
                 enabled = isSpeaking || isThinking,
                 shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B2330)),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = FridayCardLight,
+                    contentColor = FridayPureWhite,
+                    disabledContainerColor = FridayCard,
+                    disabledContentColor = FridayMuted
+                ),
                 modifier = Modifier.size(64.dp)
             ) {
-                Text("⏹", fontSize = 22.sp, color = Color.White)
+                Icon(
+                    imageVector = Icons.Rounded.Stop,
+                    contentDescription = "Stop speaking",
+                    modifier = Modifier.size(26.dp)
+                )
             }
         }
     }
@@ -872,6 +974,12 @@ private fun LiveVoiceChatScreen(
 private fun MessageBubble(message: AiMessage) {
     val isUser = message.role == "user"
     val timeFormat = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val bubbleShape = RoundedCornerShape(
+        topStart = 22.dp,
+        topEnd = 22.dp,
+        bottomStart = if (isUser) 22.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 22.dp
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -880,30 +988,31 @@ private fun MessageBubble(message: AiMessage) {
         Column(
             modifier = Modifier
                 .fillMaxWidth(if (isUser) 0.86f else 0.92f)
-                .clip(RoundedCornerShape(
-                    topStart = 18.dp, topEnd = 18.dp,
-                    bottomStart = if (isUser) 18.dp else 5.dp,
-                    bottomEnd = if (isUser) 5.dp else 18.dp
-                ))
-                .background(if (isUser) Color(0xFF1B4F68) else Color(0xFF121720))
-                .padding(horizontal = 15.dp, vertical = 12.dp)
+                .clip(bubbleShape)
+                .background(if (isUser) FridayRoyalBlue else FridayCard)
+                .border(
+                    1.dp,
+                    if (isUser) FridayRoyalBlue else FridayBorder,
+                    bubbleShape
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Text(
-                text = if (isUser) "YOU" else "FRIDAY",
-                color = if (isUser) Color(0xFF9BDEFF) else Color(0xFF5CC8FF),
+                text = if (isUser) "You" else "FRIDAY",
+                color = if (isUser) FridayFrost else FridayCyan,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = message.content,
-                color = Color(0xFFE9EDF2),
+                color = if (isUser) FridayPureWhite else FridayText,
                 style = MaterialTheme.typography.bodyLarge
             )
             Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = timeFormat.format(Date(message.createdAt)),
-                color = Color(0xFF697483),
+                color = if (isUser) FridayFrost.copy(alpha = 0.8f) else FridayMuted,
                 style = MaterialTheme.typography.labelSmall
             )
         }

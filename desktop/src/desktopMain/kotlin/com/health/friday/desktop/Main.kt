@@ -14,18 +14,17 @@ import com.health.friday.desktop.daemon.BootConfigurator
 import com.health.friday.desktop.daemon.HeadlessDaemon
 import com.health.friday.desktop.di.appModule
 import com.health.friday.desktop.features.command.CommandSurfaceOverlay
+import com.health.friday.desktop.features.layout.AdaptiveLayoutState
 import com.health.friday.desktop.features.overlay.AssistantOverlayWindow
-import com.health.friday.desktop.features.widgets.HealthVitalsWidget
-import com.health.friday.desktop.features.widgets.WidgetType
-import com.health.friday.desktop.features.widgets.ZeroLatencyStreamWidget
+import com.health.friday.desktop.features.widgets.*
 import com.health.friday.desktop.features.windows.WindowManager
-import com.health.friday.desktop.network.TelemetryClient
+import com.health.friday.desktop.repository.DesktopRepository
 import com.health.friday.desktop.theme.AmbientState
 import com.health.friday.desktop.theme.FridayTheme
 import com.health.friday.desktop.ui.DesktopHudScreen
 import com.health.friday.desktop.ui.components.AmbientLayer
-import com.health.friday.shared.models.DailySignalDto
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import java.awt.SystemTray
@@ -38,23 +37,30 @@ fun main() {
     }
 
     val daemon = GlobalContext.get().get<HeadlessDaemon>()
+    val repository = GlobalContext.get().get<DesktopRepository>()
+    val windowManager = GlobalContext.get().get<WindowManager>()
+    val layoutState = GlobalContext.get().get<AdaptiveLayoutState>()
 
     application {
-        var isMainWindowVisible by remember { mutableStateOf(true) }
-        var isOverlayVisible by remember { mutableStateOf(false) }
-        var isCommandSurfaceVisible by remember { mutableStateOf(false) }
-        var isHudOverlayMode by remember { mutableStateOf(false) }
+        val isMainWindowVisible by windowManager.isMainWindowVisible.collectAsState()
+        val isOverlayVisible by windowManager.isOverlayVisible.collectAsState()
+        val isCommandSurfaceVisible by windowManager.isCommandSurfaceVisible.collectAsState()
+        val isHudOverlayMode by windowManager.isHudOverlayMode.collectAsState()
+        val detachedWidgets by windowManager.detachedWidgets.collectAsState()
+
+        val dailySignals by repository.dailySignals.collectAsState()
+        val meals by repository.meals.collectAsState()
+        val tasks by repository.tasks.collectAsState()
+        val waterEntries by repository.cloudWaterEntries.collectAsState()
+        val messages by repository.messages.collectAsState()
+
         var currentAmbientState by remember { mutableStateOf(AmbientState.IDLE) }
 
         val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
         val isTraySupported = remember { SystemTray.isSupported() }
         val appIcon = painterResource("icon.png")
+        val scope = rememberCoroutineScope()
 
-        val windowManager = remember { GlobalContext.get().get<WindowManager>() }
-        val detachedWidgets by windowManager.detachedWidgets.collectAsState()
-        val dummyClient = remember { TelemetryClient("127.0.0.1") }
-
-        // Ambient state breathing pulse simulation
         LaunchedEffect(Unit) {
             while (true) {
                 delay(10000)
@@ -68,30 +74,33 @@ fun main() {
         LaunchedEffect(Unit) {
             daemon.hotkeyFlow.collect { pressed ->
                 if (pressed) {
-                    isCommandSurfaceVisible = !isCommandSurfaceVisible
+                    windowManager.toggleCommandSurface()
                 }
             }
         }
 
-        if (isTraySupported && appIcon != null) {
+        if (isTraySupported) {
             Tray(
                 icon = appIcon,
-                tooltip = "FRIDAY ECo (Daemon Running - Alt+Space to Summon)",
+                tooltip = "FRIDAY (Daemon Running - Alt+Space to Summon)",
                 onAction = {
-                    isMainWindowVisible = true
+                    windowManager.setMainWindowVisible(true)
                     windowState.isMinimized = false
                 },
                 menu = {
                     Item(if (isMainWindowVisible) "Hide Dashboard" else "Show Dashboard (Alt+Space)", onClick = {
-                        isMainWindowVisible = !isMainWindowVisible
-                        if (isMainWindowVisible) {
+                        windowManager.toggleMainWindow()
+                        if (windowManager.isMainWindowVisible.value) {
                             windowState.isMinimized = false
                         }
                     })
                     Item(
-                        text = if (isOverlayVisible) "Hide Floating Overlay" else "Show Floating Overlay",
-                        onClick = { isOverlayVisible = !isOverlayVisible }
+                        text = if (isOverlayVisible) "Hide Floating Orb" else "Show Floating Orb",
+                        onClick = { windowManager.toggleOverlay() }
                     )
+                    Item("Command Bar (Alt+Space)", onClick = {
+                        windowManager.toggleCommandSurface()
+                    })
                     Separator()
                     Item("Quit Daemon", onClick = {
                         daemon.stop()
@@ -105,7 +114,7 @@ fun main() {
             Window(
                 onCloseRequest = {
                     if (isTraySupported) {
-                        isMainWindowVisible = false
+                        windowManager.setMainWindowVisible(false)
                     } else {
                         windowState.isMinimized = true
                     }
@@ -117,8 +126,14 @@ fun main() {
             ) {
                 MenuBar {
                     Menu("View") {
-                        Item("Toggle Floating Overlay", shortcut = KeyShortcut(Key.O, ctrl = true)) {
-                            isOverlayVisible = !isOverlayVisible
+                        Item("Toggle Floating Orb", shortcut = KeyShortcut(Key.O, ctrl = true)) {
+                            windowManager.toggleOverlay()
+                        }
+                        Item("Command Surface", shortcut = KeyShortcut(Key.K, ctrl = true)) {
+                            windowManager.toggleCommandSurface()
+                        }
+                        Item(if (isHudOverlayMode) "Unpin Always On Top" else "Pin Always On Top") {
+                            windowManager.toggleHudMode()
                         }
                     }
                 }
@@ -135,19 +150,36 @@ fun main() {
             }
         }
 
-        // Dynamically Spawn Detached Native OS Windows
+        // Dynamically Spawn Live Detached Native OS Windows for all WidgetTypes
         detachedWidgets.forEach { config ->
-            Window(
-                onCloseRequest = { windowManager.closeDetachedWindow(config) },
-                title = "FRIDAY - ${config.type.name}",
-                icon = appIcon,
-                state = rememberWindowState(width = 420.dp, height = config.defaultHeight)
-            ) {
-                FridayTheme {
-                    when (config.type) {
-                        WidgetType.HEALTH_VITALS -> HealthVitalsWidget(DailySignalDto())
-                        WidgetType.TELEMETRY_SPARKLINE -> ZeroLatencyStreamWidget(dummyClient, isConnected = false)
-                        else -> {}
+            key(config.id) {
+                Window(
+                    onCloseRequest = { windowManager.closeDetachedWindow(config) },
+                    title = "FRIDAY - ${config.type.name.replace('_', ' ')}",
+                    icon = appIcon,
+                    state = rememberWindowState(width = 420.dp, height = config.defaultHeight.coerceAtLeast(260.dp))
+                ) {
+                    FridayTheme {
+                        when (config.type) {
+                            WidgetType.HEALTH_VITALS -> HealthVitalsWidget(signals = dailySignals)
+                            WidgetType.TASK_TRACKER -> TaskTrackerWidget(
+                                tasks = tasks,
+                                onToggle = { repository.toggleTask(it) },
+                                config = config
+                            )
+                            WidgetType.NUTRITION_LOG -> NutritionLogWidget(
+                                meals = meals,
+                                signals = dailySignals,
+                                waterEntries = waterEntries,
+                                onAddWater = { repository.addWater(it) },
+                                config = config
+                            )
+                            WidgetType.MINI_ASSISTANT -> MiniAssistantWidget(
+                                messages = messages,
+                                onSendMessage = { repository.sendMessage(it) },
+                                config = config
+                            )
+                        }
                     }
                 }
             }
@@ -155,13 +187,13 @@ fun main() {
 
         if (isOverlayVisible) {
             AssistantOverlayWindow(
-                onClose = { isOverlayVisible = false }
+                onClose = { windowManager.setOverlayVisible(false) }
             )
         }
 
         if (isCommandSurfaceVisible) {
             Window(
-                onCloseRequest = { isCommandSurfaceVisible = false },
+                onCloseRequest = { windowManager.setCommandSurfaceVisible(false) },
                 transparent = true,
                 undecorated = true,
                 alwaysOnTop = true,
@@ -170,10 +202,34 @@ fun main() {
                 FridayTheme {
                     CommandSurfaceOverlay(
                         isVisible = isCommandSurfaceVisible,
-                        onClose = { isCommandSurfaceVisible = false },
+                        onClose = { windowManager.setCommandSurfaceVisible(false) },
+                        onSubmitQuery = { query ->
+                            repository.sendMessage(query)
+                            windowManager.setCommandSurfaceVisible(false)
+                            if (!isOverlayVisible) {
+                                windowManager.setMainWindowVisible(true)
+                            }
+                        },
                         onActionSelected = { actionId ->
-                            println("Executing: $actionId")
-                            isCommandSurfaceVisible = false
+                            when (actionId) {
+                                "add_water" -> repository.addWater(250)
+                                "new_chat" -> {
+                                    repository.createNewSession()
+                                    windowManager.setOverlayVisible(true)
+                                }
+                                "open_orb" -> windowManager.toggleOverlay()
+                                "focus_mode" -> layoutState.toggleFocusMode()
+                                "sync_drive" -> scope.launch { runCatching { repository.syncGoogleDrive() } }
+                                "log_symptoms" -> {
+                                    repository.sendMessage("My vitals look elevated; help me log symptoms.")
+                                    windowManager.setOverlayVisible(true)
+                                }
+                                "start_breathing" -> {
+                                    repository.sendMessage("Guide me through a 2-minute box breathing recovery exercise.")
+                                    windowManager.setOverlayVisible(true)
+                                }
+                            }
+                            windowManager.setCommandSurfaceVisible(false)
                         }
                     )
                 }

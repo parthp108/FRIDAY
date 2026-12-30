@@ -38,5 +38,5 @@ val appModule = module {
 
     single { HeadlessDaemon().apply { start() } }
 
-    factory { HudScreenModel(get()) }
+    factory { HudScreenModel(get(), get()) }
 }

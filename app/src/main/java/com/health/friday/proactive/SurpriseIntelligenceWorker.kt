@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.health.friday.FridayApplication
+import com.health.friday.ui.liveupdate.FridayLiveUpdateManager
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
@@ -31,14 +32,22 @@ class SurpriseIntelligenceWorker(
 
         runCatching {
             val forecast = container.predictiveEngine.forecastEnergy()
-            val prompt = "Hey boss, quick AI insight! Optimal focus window today is ${forecast.optimalFocusWindow}. ${forecast.reason}"
+            val prompt = "Optimal focus window today is ${forecast.optimalFocusWindow}. ${forecast.reason}"
             val nudgeId = container.nudgePolicy.recordNudge(NUDGE_TYPE)
+            val appContext = context.applicationContext
 
-            ProactiveVoiceActivity.launch(
-                context = context,
+            FridayLiveUpdateManager.postAiFocusLiveUpdate(
+                context = appContext,
+                notificationId = FridayLiveUpdateManager.NOTIF_ID_AI_FOCUS,
+                title = "FRIDAY Intelligence",
+                subtitle = "Energy & Focus Forecast",
                 message = prompt,
+                shortCriticalText = null,
+                targetEpochMs = System.currentTimeMillis() + 25 * 60 * 1000L,
+                progress = 200,
                 nudgeType = NUDGE_TYPE,
-                nudgeId = nudgeId
+                nudgeId = nudgeId,
+                speakText = prompt
             )
         }
 

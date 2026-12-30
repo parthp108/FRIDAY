@@ -32,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,8 +46,14 @@ import com.health.friday.ai.AiOrchestrator
 import com.health.friday.ui.components.FridayOrb
 import com.health.friday.ui.components.OrbState
 import com.health.friday.ui.theme.FridayBackground
+import com.health.friday.ui.theme.FridayBorder
+import com.health.friday.ui.theme.FridayBorderBright
+import com.health.friday.ui.theme.FridayCard
 import com.health.friday.ui.theme.FridayCyan
-import com.health.friday.ui.theme.FridayMuted
+import com.health.friday.ui.theme.FridayGreen
+import com.health.friday.ui.theme.FridayPureWhite
+import com.health.friday.ui.theme.FridayRoyalBlue
+import com.health.friday.ui.theme.FridayText
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
@@ -156,8 +161,8 @@ fun VisionScreen(
             }
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "FRIDAY Advanced Vision 👁",
-                color = Color.White,
+                text = "FRIDAY Advanced Vision",
+                color = FridayText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(end = 16.dp)
@@ -188,23 +193,22 @@ fun VisionScreen(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(12.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xCC080B10))
-                            .border(1.dp, FridayCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(FridayCard.copy(alpha = 0.92f))
+                            .border(1.dp, FridayBorderBright, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Column {
                             Text(
-                                text = "CATEGORY: ${res.category}",
+                                text = res.category,
                                 color = FridayCyan,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = "pHash: ${res.perceptualHash}",
-                                color = Color.LightGray,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace
+                                color = FridayGreen,
+                                fontSize = 10.sp
                             )
                         }
                     }
@@ -215,12 +219,12 @@ fun VisionScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color(0xEE080B10))
+                        .background(FridayCard.copy(alpha = 0.94f))
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (isProcessing) "Neural Processing..." else "Point camera at food, labels, or text",
+                        text = if (isProcessing) "Processing..." else "Point camera at food, labels, or text",
                         color = FridayCyan,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -231,7 +235,7 @@ fun VisionScreen(
                         if (!isProcessing) {
                             Text(
                                 text = res.detectedText.take(120) + if (res.detectedText.length > 120) "..." else "",
-                                color = Color.White,
+                                color = FridayText,
                                 fontSize = 12.sp,
                                 maxLines = 3
                             )
@@ -261,9 +265,13 @@ fun VisionScreen(
                                             scanResult = null
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = FridayCyan)
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = FridayRoyalBlue,
+                                        contentColor = FridayPureWhite
+                                    )
                                 ) {
-                                    Text("Process & Log", color = Color.Black, fontWeight = FontWeight.Bold)
+                                    Text("Process & Log", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -271,14 +279,14 @@ fun VisionScreen(
                 }
 
                 if (isProcessing) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0x88000000)), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxSize().background(FridayBackground.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
                         FridayOrb(state = OrbState.THINKING, modifier = Modifier.size(80.dp))
                     }
                 }
             }
         } else {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Camera permission required for Vision.", color = Color.White)
+                Text("Camera permission required for Vision.", color = FridayText)
             }
         }
 
@@ -287,14 +295,15 @@ fun VisionScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF11161D))
+                    .padding(16.dp)
+                    .border(1.dp, FridayBorder, RoundedCornerShape(24.dp)),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = FridayCard)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("FRIDAY Vision Analysis", color = FridayCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(resp, color = Color.White, fontSize = 14.sp)
+                    Text(resp, color = FridayText, fontSize = 14.sp)
                 }
             }
         }

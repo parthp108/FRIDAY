@@ -44,3 +44,6 @@ desktop.ini
 desktop_chat_sessions.json
 hs_err_pid*.log
 replay_pid*.log
+
+hs_err_pid*.log
+replay_pid*.log

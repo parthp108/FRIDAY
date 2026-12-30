@@ -158,15 +158,16 @@ class FloatingOrbService : Service() {
     private fun createCircularOrbView(density: Float): View {
         val backgroundDrawable = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(0xEE0F141C.toInt())
-            setStroke((2 * density).toInt(), 0xFF5CC8FF.toInt())
+            setColor(0xF5FFFFFF.toInt())
+            setStroke((2 * density).toInt(), 0xFF2563EB.toInt())
         }
 
         return TextView(this).apply {
-            text = "⚡"
-            textSize = 22f
+            text = "F"
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(0xFF5CC8FF.toInt())
+            setTextColor(0xFF2563EB.toInt())
             background = backgroundDrawable
             elevation = 16f
         }
@@ -223,9 +224,9 @@ class FloatingOrbService : Service() {
     private fun createExpandedHudView(density: Float): View {
         val cardBackground = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 24 * density
-            setColor(0xF00F141C.toInt())
-            setStroke((2 * density).toInt(), 0xFF1A222D.toInt())
+            cornerRadius = 26 * density
+            setColor(0xF7FFFFFF.toInt())
+            setStroke((1.5f * density).toInt(), 0xFFD6E6FF.toInt())
         }
 
         val container = LinearLayout(this).apply {
@@ -242,8 +243,8 @@ class FloatingOrbService : Service() {
         }
 
         val titleText = TextView(this).apply {
-            text = "⚡ FRIDAY TELEMETRY"
-            setTextColor(0xFF5CC8FF.toInt())
+            text = "FRIDAY Quick View"
+            setTextColor(0xFF1D4ED8.toInt())
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -251,7 +252,7 @@ class FloatingOrbService : Service() {
 
         val closeBtn = Button(this).apply {
             text = "✕"
-            setTextColor(Color.WHITE)
+            setTextColor(0xFF5371A0.toInt())
             setBackgroundColor(Color.TRANSPARENT)
             textSize = 16f
             setOnClickListener { collapseHudOverlay() }
@@ -262,22 +263,27 @@ class FloatingOrbService : Service() {
         container.addView(headerRow)
 
         // Telemetry Metrics List
-        txtCalories = createMetricRow(container, "🍏 Calories:", "Loading...")
+        txtCalories = createMetricRow(container, "Calories:", "Loading...")
         
         val waterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         txtWater = TextView(this).apply {
-            text = "💧 Water: Loading..."
-            setTextColor(Color.WHITE)
+            text = "Water: Loading..."
+            setTextColor(0xFF0B1E42.toInt())
             textSize = 13f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val waterBtnBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 50 * density
+            setColor(0xFF2563EB.toInt())
+        }
         val addWaterBtn = Button(this).apply {
             text = "+250ml"
-            setTextColor(0xFF0F141C.toInt())
-            setBackgroundColor(0xFF5CC8FF.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            background = waterBtnBg
             textSize = 11f
             setOnClickListener {
                 serviceScope.launch {
@@ -290,8 +296,8 @@ class FloatingOrbService : Service() {
         waterRow.addView(addWaterBtn)
         container.addView(waterRow)
 
-        txtSteps = createMetricRow(container, "👟 Steps:", "Loading...")
-        txtHr = createMetricRow(container, "❤️ Heart Rate:", "Loading...")
+        txtSteps = createMetricRow(container, "Steps:", "Loading...")
+        txtHr = createMetricRow(container, "Heart Rate:", "Loading...")
 
         // Action Buttons Row
         val actionsRow = LinearLayout(this).apply {
@@ -300,10 +306,15 @@ class FloatingOrbService : Service() {
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
 
+        val assistantBtnBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 50 * density
+            setColor(0xFF2563EB.toInt())
+        }
         val assistantBtn = Button(this).apply {
-            text = "🎙 Open Assistant"
-            setTextColor(0xFF0F141C.toInt())
-            setBackgroundColor(0xFF5CC8FF.toInt())
+            text = "Open Assistant"
+            setTextColor(0xFFFFFFFF.toInt())
+            background = assistantBtnBg
             textSize = 12f
             setOnClickListener {
                 collapseHudOverlay()
@@ -314,10 +325,16 @@ class FloatingOrbService : Service() {
             }
         }
 
+        val lockBtnBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 50 * density
+            setColor(0xFFF0F6FF.toInt())
+            setStroke((1 * density).toInt(), 0xFFD6E6FF.toInt())
+        }
         val lockBtn = Button(this).apply {
-            text = "🔒 Lock Screen"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0xFF222B38.toInt())
+            text = "Lock Screen"
+            setTextColor(0xFF0B1E42.toInt())
+            background = lockBtnBg
             textSize = 12f
             setOnClickListener {
                 collapseHudOverlay()
@@ -336,7 +353,7 @@ class FloatingOrbService : Service() {
     private fun createMetricRow(parent: LinearLayout, label: String, value: String): TextView {
         val row = TextView(this).apply {
             text = "$label $value"
-            setTextColor(Color.WHITE)
+            setTextColor(0xFF0B1E42.toInt())
             textSize = 13f
             setPadding(0, 8, 0, 8)
         }
@@ -359,10 +376,10 @@ class FloatingOrbService : Service() {
                         val steps = todaySignals?.steps ?: 0
                         val hr = todaySignals?.restingHr ?: 0
 
-                        txtCalories?.text = "🍏 Calories: $calories / 2500 kcal"
-                        txtWater?.text = "💧 Water: $water ml"
-                        txtSteps?.text = "👟 Steps: ${String.format("%,d", steps)}"
-                        txtHr?.text = "❤️ Heart Rate: ${if (hr > 0) "$hr bpm" else "-- bpm"}"
+                        txtCalories?.text = "Calories: $calories / 2500 kcal"
+                        txtWater?.text = "Water: $water ml"
+                        txtSteps?.text = "Steps: ${String.format("%,d", steps)}"
+                        txtHr?.text = "Heart Rate: ${if (hr > 0) "$hr bpm" else "-- bpm"}"
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Telemetry update failed", e)
