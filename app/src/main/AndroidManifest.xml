@@ -20,7 +20,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
-    <!-- Bluetooth & Wearable Device Control -->
+    <!-- Bluetooth Audio & System Control -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
@@ -170,13 +170,7 @@
 
         <receiver android:name=".proactive.NotificationActionReceiver" android:exported="false" />
 
-        <receiver
-            android:name=".diagnostics.FridayTestBroadcastReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.health.friday.ACTION_RUN_ALL_TESTS" />
-            </intent-filter>
-        </receiver>
+
 
         <!-- Device & App Notifications Listener Service -->
         <service
@@ -343,6 +337,23 @@
             android:label="Drive Sync" />
 
         <activity
+            android:name=".spotify.SpotifyAuthCallbackActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="com.health.friday"
+                    android:host="spotify-callback" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".StartupActivity"
             android:exported="true"
             android:label="@string/app_name"
@@ -401,10 +412,19 @@
                 android:value="FRIDAY Core OS Orchestrator" />
         </service>
 
-        <service
-            android:name=".os.inference.InferenceDaemonService"
-            android:process=":npu_inference"
-            android:exported="false" />
+        <receiver
+            android:name=".widget.FridayDashboardWidgetProvider"
+            android:exported="true"
+            android:label="FRIDAY Dashboard">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.health.friday.widget.ACTION_ADD_WATER_250" />
+                <action android:name="com.health.friday.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/friday_dashboard_widget_info" />
+        </receiver>
 
     </application>
 

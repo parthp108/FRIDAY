@@ -41,5 +41,6 @@ desktop.ini
 *.db
 *.db-shm
 *.db-wal
-desktop_chat_history.json
 desktop_chat_sessions.json
+hs_err_pid*.log
+replay_pid*.log
